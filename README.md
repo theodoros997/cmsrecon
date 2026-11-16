@@ -157,6 +157,16 @@ Each vulnerability has a verdict:
 - **likely:** the version is in the range but less certain, or the sources disagree. Also used when the version is unknown but every release up to the latest is affected, since then any installed version is. A likely vulnerability always carries a note that says why, such as "The version (1.3.9) was detected with 40% confidence only: check it before relying on this".
 - **possible:** the version is unknown, or only a secondary source puts it in the range.
 
+Each vulnerability also says what the attack needs:
+
+```
+|   [HIGH] TheGem Theme Elements <= 5.11.1 - Authenticated (Contributor+) Local File Inclusion
+|     likely - CVE-2026-57804 - CVSS 7.5 - no fix available
+|     Access: needs a Contributor account or higher
+```
+
+"No account needed" is what anyone on the internet can use. "Needs a Subscriber account or higher" is nearly the same when the site lets anyone register, and the report says so when it found registration open. "Needs a Contributor account" or more means the attacker must already have been given an account, or have stolen one: on a site with a few trusted authors that is a much smaller risk. "A logged-in user must be tricked into opening a link" is CSRF and reflected XSS. The summary lists, within a severity, what anyone can reach first. cmsrecon reads this from the advisory; it never creates an account or tries a login to check it.
+
 A plugin with no known version "may" be affected by every vulnerability ever published for it, often dozens. Listing them all buries the ones that matter, so the possible ones are summed up in one line per plugin or theme:
 
 ```
@@ -177,6 +187,8 @@ Each plugin says how it was found and where its version came from, with a URL yo
 ```
 
 The plugin's folder itself (`/wp-content/plugins/goodlayers-core/`) is not a page: most servers answer 404 or 403 for it, which is normal and does not mean the plugin is absent. `-v` shows the folder and every signal. The surest ways to know a plugin's version, strongest first: `--wp-auth` (the exact list from the site itself); the hashes of its files against WordPress.org's checksums ("File hashes", 95%: the files are those of that release, whatever any text says); its readme's stable tag or a tag the plugin prints itself (80%); the version in the data it passes to its script (60%); its changelog, a file banner, its translation template (50-60%); and last `?ver=`.
+
+A version in a comment at the top of a file (what Burp's comment search shows) is only the plugin's when the comment names the plugin. TheGem Elements, for example, ships `inc/elementor/assets/css/frontend-legacy.min.css`, which starts with `/*! elementor - v3.18.0 - 20-12-2023 */`: a stylesheet copied from Elementor 3.18.0. That is not TheGem's version, and not the version of the Elementor installed (its own files and meta tag say that). cmsrecon reports it as "Bundles a file from elementor 3.18.0", and what it does tell: this copy of TheGem Elements was released on or after 20 December 2023.
 
 `?ver=` is whatever number the plugin passed when it loaded the file, for CSS and JavaScript alike. A plugin that passes none gets the WordPress version (`?ver=7.1.4` on a 7.1.4 site), and a file of an integration with another plugin, such as `thegem-elements-elementor/inc/elementor/…`, usually carries that plugin's version (Elementor's); cmsrecon leaves both out. The same value on several of the plugin's own files is the best `?ver=` evidence, a meta generator tag, readme or changelog is better still, and `--wp-auth` gives the exact version. A version from the `?ver=` of one file (40%) is the weakest the report shows: a plugin often sets it to its version, but a theme or a caching plugin may set it to something else, so check it (in the plugin's readme or changelog if they are reachable, or with the site's owner) before reporting a likely vulnerability that depends on it.
 

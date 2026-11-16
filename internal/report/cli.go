@@ -336,6 +336,9 @@ func (p *printer) plugins(ps []*scan.Plugin) {
 			p.detail("Version from: %s", src)
 		}
 		p.itemNotes(pl.LastUpdated, pl.Warnings, "")
+		for _, b := range pl.Bundled {
+			p.detail("%s", bundledText(b))
+		}
 		if p.o.Verbose {
 			p.detail("Folder: %s (a plugin's folder is usually not browsable: 404 or 403 there is normal)", pl.Location)
 			if pl.ReadmeURL != "" {
@@ -564,6 +567,18 @@ func versionText(v *scan.Version) string {
 	return s
 }
 
+// bundledText explains a file a plugin copied from another product: what
+// its banner says, and what that does and does not mean.
+func bundledText(b scan.BundledFile) string {
+	s := fmt.Sprintf("Bundles a file from %s %s", b.Name, b.Version)
+	since := ""
+	if b.Date != "" {
+		s += " (built " + b.Date + ")"
+		since = ", but this copy of the plugin was released on or after that date"
+	}
+	return s + ": " + b.URL + ". That is neither this plugin's version nor the version of " + b.Name + " on the site" + since
+}
+
 // weakVersion is the confidence below which a version comes from a single
 // weak signal, such as the ?ver= of one file.
 const weakVersion = 50
@@ -677,6 +692,13 @@ func possibleText(ps *scan.PossibleVulns, v *scan.Version) string {
 	if sev := severityCounts(ps); sev != "" {
 		s += " (" + sev + ")"
 	}
+	if ps.NoAuth > 0 {
+		need := "need"
+		if ps.NoAuth == 1 {
+			need = "needs"
+		}
+		s += fmt.Sprintf(", %d %s no account", ps.NoAuth, need)
+	}
 	if ps.Exploits > 0 {
 		s += fmt.Sprintf(", %d with a public exploit", ps.Exploits)
 	}
@@ -733,6 +755,14 @@ func (p *printer) vuln(v scan.Vulnerability, indent string) {
 		parts = append(parts, "no fix available")
 	}
 	p.detail("%s  %s", indent, strings.Join(parts, " - "))
+	if access := v.Access.Text(); access != "" {
+		// What anyone can use stands out; what needs an account does not.
+		style := ""
+		if v.Access.Rank() <= 1 {
+			style = bold
+		}
+		p.detail("%s  %s", indent, p.style(style, "Access: "+access))
+	}
 	if v.Note != "" {
 		p.detail("%s  %s", indent, v.Note)
 	}

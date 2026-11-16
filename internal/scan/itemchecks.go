@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -89,20 +90,32 @@ var (
 	bannerVerRe    = regexp.MustCompile(`(?i)(?:\bv|\bversion[:\s]+|@version\s+)(\d+\.\d+(?:\.\d+){0,2})\b`)
 )
 
+// foreignBannerRe matches the banner build tools write at the top of a
+// file: "/*! elementor - v3.18.0 - 20-12-2023 */".
+var foreignBannerRe = regexp.MustCompile(`(?i)^/\*!?\s*([a-z][a-z0-9 ._-]{1,40}?)\s+-\s+v?(\d+\.\d+(?:\.\d+){0,2})(?:\s+-\s+(\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2}))?\b`)
+
+// maxBannerFiles is how many of a plugin's files the banner check reads.
+const maxBannerFiles = 3
+
 // bannerVersion reads a plugin's version from the comment at the top of
 // one of its own scripts or stylesheets ("/*! elementor - v3.5.0 */"),
 // for plugins whose readme gave none. The comment must name the plugin, so
-// that the banner of a library bundled in the file is not taken for it.
+// that the banner of something bundled in the file is not taken for it.
 // Only files the pages load are read: no path is guessed. live reports
 // whether one of the files answered, which proves the plugin is there.
-func (s *Scanner) bannerVersion(ctx context.Context, slug string, assets []string) (version, from string, live bool) {
+//
+// A banner that names something else is a file the plugin copied from
+// another product (TheGem ships a stylesheet built from Elementor 3.18.0):
+// it is returned in bundled, because it is not the plugin's version, nor
+// the version of that product on the site, but it does date the plugin.
+func (s *Scanner) bannerVersion(ctx context.Context, slug string, assets []string) (version, from string, live bool, bundled []BundledFile) {
 	names := []string{strings.ToLower(slug)}
 	if first, _, _ := strings.Cut(names[0], "-"); len(first) >= 4 && first != names[0] {
 		names = append(names, first)
 	}
 	tried := 0
 	for _, u := range assets {
-		if tried == 2 {
+		if tried == maxBannerFiles {
 			break
 		}
 		if vendored(u) || !(strings.HasSuffix(pathOf(u), ".js") || strings.HasSuffix(pathOf(u), ".css")) || s.isLibraryURL(u) {
@@ -127,11 +140,17 @@ func (s *Scanner) bannerVersion(ctx context.Context, slug string, assets []strin
 			named = named || strings.Contains(lower, n) || strings.Contains(lower, strings.ReplaceAll(n, "-", " "))
 		}
 		if !named {
+			if m := foreignBannerRe.FindSubmatch(block); m != nil && vulndb.Valid(string(m[2])) {
+				b := BundledFile{Name: strings.TrimSpace(string(m[1])), Version: string(m[2]), Date: string(m[3]), URL: u}
+				if !slices.ContainsFunc(bundled, func(x BundledFile) bool { return x.Name == b.Name && x.Version == b.Version }) {
+					bundled = append(bundled, b)
+				}
+			}
 			continue
 		}
 		if m := bannerVerRe.FindSubmatch(block); m != nil && vulndb.Valid(string(m[1])) {
-			return string(m[1]), u, true
+			return string(m[1]), u, true, bundled
 		}
 	}
-	return "", "", live
+	return "", "", live, bundled
 }

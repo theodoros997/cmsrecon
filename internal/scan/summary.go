@@ -27,9 +27,12 @@ type Risk struct {
 	Title     string   `json:"title"`               // the finding or the vulnerability
 	Component string   `json:"component,omitempty"` // what is vulnerable: "plugin contact-form-7 5.3.1"
 	Verdict   string   `json:"verdict,omitempty"`   // confirmed or likely, for vulnerabilities
+	Access    string   `json:"access,omitempty"`    // what the attack needs, in a few words: "no account needed", "needs Contributor+"
 	CVE       []string `json:"cve,omitempty"`
 	Exploit   bool     `json:"public_exploit,omitempty"` // a public exploit or proof of concept is linked
 	URL       string   `json:"url,omitempty"`
+
+	reach int // how easy it is to reach: 0 for anyone, more for an account or a victim's action
 }
 
 // Summarize builds the summary from a result; scans fill it in, and it
@@ -48,7 +51,7 @@ func Summarize(r *Result) *Summary {
 				continue
 			}
 			risks = append(risks, Risk{Severity: v.Severity, Kind: "vulnerability", Title: v.Title, Component: component,
-				Verdict: v.Verdict, CVE: v.CVE, Exploit: len(v.Exploits) > 0})
+				Verdict: v.Verdict, Access: v.Access.Short(), CVE: v.CVE, Exploit: len(v.Exploits) > 0, reach: v.Access.Rank()})
 		}
 	}
 	if r.Version != nil {
@@ -72,6 +75,10 @@ func Summarize(r *Result) *Summary {
 	slices.SortStableFunc(risks, func(a, b Risk) int {
 		if d := severityRank(b.Severity) - severityRank(a.Severity); d != 0 {
 			return d
+		}
+		// What anyone can reach before what needs an account.
+		if a.reach != b.reach {
+			return a.reach - b.reach
 		}
 		if a.Exploit != b.Exploit {
 			if a.Exploit {
@@ -138,6 +145,9 @@ func (r Risk) Line() string {
 		return fmt.Sprintf("%-8s %s", sev, r.Title)
 	}
 	parts := []string{r.Verdict}
+	if r.Access != "" {
+		parts = append(parts, r.Access)
+	}
 	if len(r.CVE) > 0 {
 		parts = append(parts, strings.Join(r.CVE, ", "))
 	}
