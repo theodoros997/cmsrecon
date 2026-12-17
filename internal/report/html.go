@@ -34,6 +34,8 @@ var htmlFuncs = template.FuncMap{
 	"exploitRow":  exploitLine,
 	"possible":    possibleText,
 	"foundBy":     foundBy,
+	"bundled":     bundledText,
+	"access":      func(a *scan.Access) string { return a.Text() },
 	"versionFrom": versionSource,
 	"themes":      themeList,
 	"role":        themeRole,
@@ -141,7 +143,7 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 <tr><th>Severity</th><th>What</th><th>Details</th></tr>
 {{range .Summary.Risks}}<tr><td><span class="badge {{sev .Severity}}">{{sev .Severity}}</span></td>
 <td>{{if eq .Kind "finding"}}{{.Title}}{{if .URL}}<br><span class="muted">{{.URL}}</span>{{end}}{{else}}{{.Component}}: {{short .Title}}{{end}}</td>
-<td>{{if .Verdict}}{{.Verdict}}{{end}}{{if .CVE}} · {{join .CVE ", "}}{{end}}{{if .Exploit}} · <span class="warn">public exploit</span>{{end}}</td></tr>
+<td>{{if .Verdict}}{{.Verdict}}{{end}}{{if .Access}} · {{.Access}}{{end}}{{if .CVE}} · {{join .CVE ", "}}{{end}}{{if .Exploit}} · <span class="warn">public exploit</span>{{end}}</td></tr>
 {{end}}</table>
 {{if .Summary.MoreRisks}}<p class="muted">{{.Summary.MoreRisks}} more below.</p>{{end}}
 {{else}}<p class="ok">No critical, high or medium finding{{if .Summary.VulnerabilitiesChecked}}, and no confirmed or likely vulnerability{{else}}; vulnerabilities were not checked (no vulnerability data){{end}}.</p>{{end}}
@@ -172,6 +174,7 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 <table><tr><th>Version</th><td>{{version .Version}}</td></tr>{{with versionFrom .Version}}<tr><th>Version from</th><td>{{.}}</td></tr>{{end}}{{with foundBy .Evidence}}<tr><th>Found by</th><td>{{.}}</td></tr>{{end}}
 {{if .LastUpdated}}<tr><th>Last updated</th><td>{{.LastUpdated}} (on WordPress.org)</td></tr>{{end}}<tr><th>Confidence</th><td>{{.Confidence}}%</td></tr></table>
 {{range .Warnings}}<p class="warn">{{.}}</p>{{end}}
+{{range .Bundled}}<p class="muted">{{bundled .}}</p>{{end}}
 {{template "vulns" .Vulnerabilities}}{{if .Possible}}<p class="muted">{{possible .Possible .Version}}</p>{{end}}
 {{if .Exploits}}<p><strong>Exploits that name this plugin but no CVE</strong> (check that they apply):</p><ul>{{range .Exploits}}<li>{{exploitRow .}}</li>{{end}}</ul>{{end}}
 </div>{{else}}<p class="muted">None found.</p>{{end}}
@@ -211,7 +214,7 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 </html>
 {{define "vulns"}}{{if .}}<table><tr><th>Severity</th><th>Vulnerability</th><th>Details</th></tr>
 {{range .}}<tr><td><span class="badge {{sev .Severity}}">{{sev .Severity}}</span></td><td>{{short .Title}}{{if .Note}}<br><span class="muted">{{.Note}}</span>{{end}}</td>
-<td><span class="verdict-{{.Verdict}}">{{.Verdict}}</span>{{if .CVE}} · {{join .CVE ", "}}{{end}}{{if .CVSS}} · CVSS {{printf "%.1f" .CVSS}}{{end}}{{if .FixedIn}} · fixed in {{.FixedIn}}{{else if .Unfixed}} · no fix available{{end}}
+<td><span class="verdict-{{.Verdict}}">{{.Verdict}}</span>{{if .CVE}} · {{join .CVE ", "}}{{end}}{{if .CVSS}} · CVSS {{printf "%.1f" .CVSS}}{{end}}{{if .FixedIn}} · fixed in {{.FixedIn}}{{else if .Unfixed}} · no fix available{{end}}{{with access .Access}}<br><strong>Access:</strong> {{.}}{{end}}
 {{if .Exploits}}<br><strong>Public exploits:</strong> {{exploits .Exploits}}<ul>{{range .Exploits}}<li>{{exploitRow .}}</li>{{end}}</ul>{{end}}
 {{if .References}}<br><span class="muted">{{index .References 0}}</span>{{end}}</td></tr>
 {{end}}</table>{{end}}{{end}}`))

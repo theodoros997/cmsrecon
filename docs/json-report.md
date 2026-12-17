@@ -176,6 +176,7 @@ The last three come from `-e cb`, `dbe` and `bf`. [checks.md](checks.md#interest
 | `warnings` | string list | As for themes |
 | `vulnerabilities` | [Vulnerability](#vulnerability) list | Strongest verdict first. Without `--possible`, only `confirmed` and `likely` ones |
 | `possible_vulnerabilities` | [PossibleVulns](#possiblevulns) | A summary of the `possible` ones; omitted when there are none |
+| `bundled_files` | list | Files the plugin copied from another product, by the build banner at their top (`/*! elementor - v3.18.0 - 20-12-2023 */`): `name` (the product the banner names), `version` (that product's when the file was built), `date` (as the banner writes it; omitted when it has none) and `url`. The version is neither the plugin's nor that product's on the site; the date is a floor for the plugin's own release. Omitted when none was seen |
 | `exploits` | [Exploit](#exploit) list | Exploit-DB entries that name the plugin and a version that can include the detected one, but no CVE: matched by name, so they may not apply. Omitted when there are none |
 
 ## PossibleVulns
@@ -188,6 +189,7 @@ The vulnerabilities that only may apply to a plugin or theme, because its versio
 | `critical`, `high` | integer | How many of them are rated critical or high |
 | `fixed_in` | string | The version that fixes all of them; omitted when one has no known fix |
 | `with_exploits` | integer | How many of them have a public exploit |
+| `unauthenticated` | integer | How many of them need no account |
 | `listed` | boolean | Whether they are also in `vulnerabilities` (`--possible`) |
 
 ## JSLibrary
@@ -225,6 +227,7 @@ The vulnerabilities that only may apply to a plugin or theme, because its versio
 | `fixed_in` | string | The first fixed version above the detected one, or the lowest fixed version; omitted when none is known |
 | `unfixed` | boolean | The source says no fix exists; omitted when false |
 | `published` | string | `YYYY-MM-DD`; omitted when unknown |
+| `access` | object | What the attack needs, read from the advisory's title ("Authenticated (Contributor+)") and its CVSS vector; omitted when neither says, and for JavaScript libraries. `authentication`: `none` (no account), `low` (an ordinary account: subscriber, contributor, author) or `high` (editor, administrator); omitted when unknown. `role`: the lowest role the advisory names, in lower case (`subscriber`, `contributor`, `author`, `editor`, `administrator`, `shop manager`, …); omitted when it names none. `user_interaction`: `true` when a victim has to act (CSRF, reflected XSS); omitted when false. `open_registration`: `true` when the vulnerability needs a Subscriber account and the scan found registration open on the site, so anyone can get one; omitted when false |
 | `sources` | string list | `wordfence`, `cve` or `retirejs`, primary first |
 | `note` | string | Why the verdict is not `confirmed`, e.g. the sources disagree on the affected versions, or the version is unknown but every version up to the latest is affected; omitted otherwise |
 | `references` | string list | Advisory and patch links |
@@ -266,10 +269,10 @@ A link to public exploit code. cmsrecon never downloads or runs it.
 | Field | Type | Description |
 |---|---|---|
 | `vulnerabilities_checked` | boolean | `false` when there was no vulnerability data (Wordfence or CVE List): then an empty `risks` does not mean "not vulnerable" |
-| `risks` | Risk list | At most 15: the `critical`, `high` and `medium` findings, and the `confirmed` and `likely` vulnerabilities of every component. Sorted by severity, then those with a public exploit, then confirmed before likely |
+| `risks` | Risk list | At most 15: the `critical`, `high` and `medium` findings, and the `confirmed` and `likely` vulnerabilities of every component. Sorted by severity, then by how easy they are to reach (no account before an account, an account anyone can register before one that has to be given, no victim's action before one), then those with a public exploit, then confirmed before likely |
 | `more_risks` | integer | Risks left out of the list |
 
-Each Risk has `severity` (`critical`, `high`, `medium`, `low`, or empty when unrated), `kind` (`finding` or `vulnerability`), `title`, and for vulnerabilities `component` (e.g. `plugin contact-form-7 5.3.1`, `WordPress 6.4.2`, `library jquery 1.12.4`), `verdict`, `cve` and `public_exploit` (`true` when an exploit or proof of concept is linked). Findings have their `url`. Empty fields are omitted.
+Each Risk has `severity` (`critical`, `high`, `medium`, `low`, or empty when unrated), `kind` (`finding` or `vulnerability`), `title`, and for vulnerabilities `component` (e.g. `plugin contact-form-7 5.3.1`, `WordPress 6.4.2`, `library jquery 1.12.4`), `verdict`, `access` (what the attack needs, in a few words: `no account needed`, `needs Contributor+`), `cve` and `public_exploit` (`true` when an exploit or proof of concept is linked). Findings have their `url`. Empty fields are omitted.
 
 ## ScanOptions
 

@@ -24,8 +24,9 @@ type component struct {
 	versions  []Evidence // what its version is
 	observed  bool       // a page referenced a file in its folder
 	confirmed bool       // a request showed the folder exists: a readme, a listing, a brute-force hit, an asset
-	assets    []string   // in-scope URLs of its files the pages referenced, at most three
-	gone      bool       // the first of those files is gone (404 or 410)
+	assets    []string   // in-scope URLs of its files the pages referenced, at most maxAssets
+	bundled   []BundledFile
+	gone      bool // the first of those files is gone (404 or 410)
 }
 
 // Evidence methods that only suggest a plugin: a REST namespace or a meta
@@ -55,6 +56,10 @@ func (c *component) urlsOnly() bool {
 	}
 	return len(c.evidence) > 0
 }
+
+// maxAssets is how many of a component's files the scan remembers: enough
+// for the banner and file hash checks to have a choice.
+const maxAssets = 6
 
 // componentSet is a concurrency-safe set of components keyed by slug,
 // compared without case.
@@ -107,7 +112,7 @@ func (cs *componentSet) observe(slug, u string) {
 	defer cs.mu.Unlock()
 	c := cs.get(slug)
 	c.observed = true
-	if u != "" && len(c.assets) < 3 && !slices.Contains(c.assets, u) {
+	if u != "" && len(c.assets) < maxAssets && !slices.Contains(c.assets, u) {
 		c.assets = append(c.assets, u)
 	}
 }

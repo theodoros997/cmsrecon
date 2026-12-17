@@ -48,6 +48,7 @@ var timthumbAdvisories = []timthumbAdvisory{{
 		Title: "TimThumb < 2.0 - Remote Code Execution", Severity: SeverityCritical, CVE: []string{"CVE-2011-4106"},
 		Affected: []string{"< 2.0"}, FixedIn: "2.0",
 		References: []string{"https://www.cve.org/CVERecord?id=CVE-2011-4106"},
+		Access:     &Access{Authentication: vulndb.AuthNone},
 	},
 }, {
 	// WebShot came with the 2.x rewrite.
@@ -56,6 +57,7 @@ var timthumbAdvisories = []timthumbAdvisory{{
 		Title: "TimThumb <= 2.8.13 - Remote Command Execution via WebShot", Severity: SeverityHigh, CVE: []string{"CVE-2014-4663"},
 		Affected: []string{">= 2.0, <= 2.8.13"}, FixedIn: "2.8.14",
 		References: []string{"https://www.cve.org/CVERecord?id=CVE-2014-4663"},
+		Access:     &Access{Authentication: vulndb.AuthNone},
 	},
 	optional: "Only when its WebShot feature is enabled, which it is not by default",
 }}

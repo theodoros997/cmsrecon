@@ -46,6 +46,29 @@ func (s *Scanner) matchVulnerabilities() {
 		// Library vulnerabilities only apply to a known version.
 		if d := detected(l.Version); d.Version != "" {
 			l.Vulnerabilities = s.toVulns(vulndb.MatchAdvisories(s.data.js.Advisories(l.Name), d))
+			for i := range l.Vulnerabilities {
+				// A library runs in the visitor's browser: how it can be
+				// reached depends on the site's own code, not on an account.
+				l.Vulnerabilities[i].Access = nil
+			}
+		}
+	}
+	// A vulnerability that needs a Subscriber account is open to anyone
+	// when the site lets anyone register.
+	if slices.ContainsFunc(r.InterestingFindings, func(f Finding) bool { return f.ID == idRegistration }) {
+		open := func(vs []Vulnerability) {
+			for i := range vs {
+				if a := vs[i].Access; a != nil && a.Role == "subscriber" {
+					a.OpenRegistration = true
+				}
+			}
+		}
+		open(r.CoreVulnerabilities)
+		for _, t := range themes {
+			open(t.Vulnerabilities)
+		}
+		for _, p := range r.Plugins {
+			open(p.Vulnerabilities)
 		}
 	}
 
@@ -101,6 +124,9 @@ func (s *Scanner) splitPossible(ms []vulndb.Match) ([]Vulnerability, *PossibleVu
 		sum.Count++
 		if len(s.exploitsFor(m.Advisory.CVE, m.Advisory.References)) > 0 {
 			sum.Exploits++
+		}
+		if acc := vulndb.AccessOf(m.Advisory.Title, m.Advisory.CVSSVector); acc != nil && acc.Authentication == vulndb.AuthNone {
+			sum.NoAuth++
 		}
 		switch m.Advisory.Severity {
 		case SeverityCritical:
@@ -205,6 +231,7 @@ func (s *Scanner) toVulns(ms []vulndb.Match) []Vulnerability {
 			Title: a.Title, Verdict: m.Verdict, Severity: a.Severity, CVSS: a.CVSS, CVSSVector: a.CVSSVector,
 			CVE: a.CVE, CWE: a.CWE, Affected: m.Affected, FixedIn: m.FixedIn, Unfixed: a.Unfixed && m.FixedIn == "",
 			Published: a.Published, Note: m.Note, References: a.References, Exploits: s.exploitsFor(a.CVE, a.References),
+			Access: vulndb.AccessOf(a.Title, a.CVSSVector),
 		}
 		for _, src := range a.Sources {
 			v.Sources = append(v.Sources, src.Source)

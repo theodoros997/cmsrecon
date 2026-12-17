@@ -254,6 +254,7 @@ type PossibleVulns struct {
 	High     int    `json:"high"`
 	FixedIn  string `json:"fixed_in,omitempty"` // a version that fixes every one of them; omitted when one has no fix
 	Exploits int    `json:"with_exploits"`      // how many have a public exploit
+	NoAuth   int    `json:"unauthenticated"`    // how many need no account
 	Listed   bool   `json:"listed"`             // they are in vulnerabilities too
 }
 
@@ -275,6 +276,19 @@ type Plugin struct {
 	// that can include the detected one, but no CVE: matched by name, so
 	// they may not apply.
 	Exploits []Exploit `json:"exploits,omitempty"`
+	// Bundled are files the plugin copied from another product, by the
+	// banner at their top. Their version is that product's when the file
+	// was copied: not the plugin's, nor that product's on the site.
+	Bundled []BundledFile `json:"bundled_files,omitempty"`
+}
+
+// BundledFile is a file inside a plugin whose banner names another
+// product: "/*! elementor - v3.18.0 - 20-12-2023 */".
+type BundledFile struct {
+	Name    string `json:"name"`           // the product the banner names
+	Version string `json:"version"`        // its version when the file was built
+	Date    string `json:"date,omitempty"` // the build date, as the banner writes it
+	URL     string `json:"url"`
 }
 
 // JSLibrary is a JavaScript library the scanned pages load.
@@ -310,22 +324,29 @@ const (
 // Vulnerability is a known vulnerability that applies, or may apply, to a
 // detected component.
 type Vulnerability struct {
-	Title      string    `json:"title"`
-	Verdict    string    `json:"verdict"`
-	Severity   string    `json:"severity,omitempty"` // critical, high, medium or low; omitted when unknown
-	CVSS       float64   `json:"cvss,omitempty"`
-	CVSSVector string    `json:"cvss_vector,omitempty"`
-	CVE        []string  `json:"cve"`
-	CWE        string    `json:"cwe,omitempty"`
-	Affected   []string  `json:"affected_versions"`
-	FixedIn    string    `json:"fixed_in,omitempty"`
-	Unfixed    bool      `json:"unfixed,omitempty"` // no fixed version exists
-	Published  string    `json:"published,omitempty"`
-	Sources    []string  `json:"sources"`        // wordfence, cve or retirejs
-	Note       string    `json:"note,omitempty"` // why the verdict is not confirmed, e.g. the sources disagree
+	Title      string   `json:"title"`
+	Verdict    string   `json:"verdict"`
+	Severity   string   `json:"severity,omitempty"` // critical, high, medium or low; omitted when unknown
+	CVSS       float64  `json:"cvss,omitempty"`
+	CVSSVector string   `json:"cvss_vector,omitempty"`
+	CVE        []string `json:"cve"`
+	CWE        string   `json:"cwe,omitempty"`
+	Affected   []string `json:"affected_versions"`
+	FixedIn    string   `json:"fixed_in,omitempty"`
+	Unfixed    bool     `json:"unfixed,omitempty"` // no fixed version exists
+	Published  string   `json:"published,omitempty"`
+	Sources    []string `json:"sources"`        // wordfence, cve or retirejs
+	Note       string   `json:"note,omitempty"` // why the verdict is not confirmed, e.g. the sources disagree
+	// Access is what an attacker needs before the vulnerability can be
+	// used: no account, or an account of a role, and whether a victim has
+	// to act. Omitted when the sources do not say.
+	Access     *Access   `json:"access,omitempty"`
 	References []string  `json:"references"`
 	Exploits   []Exploit `json:"exploits,omitempty"` // public exploits and proofs of concept, most trustworthy first
 }
+
+// Access is what an attack needs: an account or not, and of which role.
+type Access = vulndb.Access
 
 // Exploit is a public exploit or proof of concept for one of a
 // vulnerability's CVEs: a link, never downloaded or run.

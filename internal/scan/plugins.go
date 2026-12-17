@@ -161,6 +161,7 @@ func (s *Scanner) pluginList(ps *pluginScan) []*Plugin {
 		if c.observed || c.confirmed {
 			p.Location = under(s.plugins, c.slug+"/")
 		}
+		p.Bundled = slices.Clone(c.bundled)
 		sortEvidence(p.Evidence)
 		latest(p.Version, s.data.lists.Latest(wordlists.Plugins, p.Slug))
 		out = append(out, p)
@@ -585,7 +586,12 @@ func (s *Scanner) readReadme(ctx context.Context, set *componentSet, c *componen
 	set.mu.Lock()
 	assets := slices.Clone(c.assets)
 	set.mu.Unlock()
-	v, u, live := s.bannerVersion(ctx, c.slug, assets)
+	v, u, live, bundled := s.bannerVersion(ctx, c.slug, assets)
+	if len(bundled) > 0 {
+		set.mu.Lock()
+		c.bundled = bundled
+		set.mu.Unlock()
+	}
 	if v != "" {
 		set.addVersion(c.slug, Evidence{Method: "Version banner in the plugin's file", Mode: modeAggressive, URL: u, Value: v, Confidence: confVersionBanner})
 	}

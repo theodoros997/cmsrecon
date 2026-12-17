@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/theodoros997/cmsrecon/internal/cli"
@@ -57,5 +58,46 @@ func TestInOtherPluginsFolder(t *testing.T) {
 		if got := inOtherPluginsFolder(tc.path, tc.slug, others); got != tc.want {
 			t.Errorf("inOtherPluginsFolder(%s, %s) = %v, want %v", tc.path, tc.slug, got, tc.want)
 		}
+	}
+}
+
+// TestBundledFileBanner is the stylesheet TheGem Elements ships from
+// Elementor: its banner says "elementor - v3.18.0 - 20-12-2023". That is
+// not TheGem's version, nor the version of the Elementor installed (4.3.5),
+// so it must not become either; it is reported as a bundled file.
+func TestBundledFileBanner(t *testing.T) {
+	f := newFakeWP(t).addBaseSite()
+	f.routes["/"] = respond(200, "text/html", `<html><head>
+<meta name="generator" content="WordPress 6.4.2" />
+<meta name="generator" content="Elementor 4.3.5; features: e_font_icon_svg" />
+<link rel="stylesheet" href="{{URL}}wp-content/themes/lab-child/style.css" />
+<link rel="stylesheet" href="{{URL}}wp-content/plugins/elementor/assets/css/frontend.min.css?ver=4.3.5" />
+<link rel="stylesheet" href="{{URL}}wp-content/plugins/thegem-elements-elementor/inc/heading-animation/assets/css/main.css?ver=6.4.2" />
+<link rel="stylesheet" href="{{URL}}wp-content/plugins/thegem-elements-elementor/inc/elementor/assets/css/frontend-legacy.min.css?ver=4.3.5" />
+</head><body></body></html>`)
+	f.routes["/wp-content/plugins/thegem-elements-elementor/inc/heading-animation/assets/css/main.css"] = respond(200, "text/css", ".thegem-heading{}")
+	f.routes["/wp-content/plugins/thegem-elements-elementor/inc/elementor/assets/css/frontend-legacy.min.css"] = respond(200, "text/css",
+		"/*! elementor - v3.18.0 - 20-12-2023 */\n.elementor-bc-flex-widget{}")
+	f.routes["/wp-content/plugins/elementor/assets/css/frontend.min.css"] = respond(200, "text/css", "/*! elementor - v4.3.5 - 02-11-2026 */\n.elementor{}")
+	r := runScan(t, options(f.URL(), cli.ModeMixed))
+
+	gem := pluginBySlug(r, "thegem-elements-elementor")
+	if gem == nil {
+		t.Fatalf("thegem-elements-elementor not found: %+v", r.Plugins)
+	}
+	if gem.Version.Number != "" {
+		t.Errorf("version = %s from %v; neither 3.18.0 nor 4.3.5 is this plugin's", gem.Version.Number, methods(gem.Version.Evidence))
+	}
+	if len(gem.Bundled) != 1 {
+		t.Fatalf("bundled files = %+v", gem.Bundled)
+	}
+	b := gem.Bundled[0]
+	if b.Name != "elementor" || b.Version != "3.18.0" || b.Date != "20-12-2023" || !strings.HasSuffix(b.URL, "frontend-legacy.min.css?ver=4.3.5") {
+		t.Errorf("bundled = %+v", b)
+	}
+	// Elementor itself keeps its own version, and its own banner is not
+	// a bundled file.
+	if el := pluginBySlug(r, "elementor"); el == nil || el.Version.Number != "4.3.5" || len(el.Bundled) != 0 {
+		t.Errorf("elementor = %+v", el)
 	}
 }
