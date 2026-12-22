@@ -30,6 +30,7 @@ const (
 
 const (
 	kenticoLoginPath     = "CMSPages/logon.aspx"
+	xperienceAdminPath   = "admin" // of Xperience by Kentico
 	kenticoInstallerPath = "CMSInstall/install.aspx"
 	kenticoStagingPath   = "CMSPages/Staging/SyncServer.asmx"
 )
@@ -53,6 +54,7 @@ var (
 		{"CMSCsrfCookie", 95, true},
 		{"CMSCurrentTheme", 80, true},
 		{"CMSCookieLevel", 80, false},
+		{"CMSLandingPageLoaded", 80, false},
 	}
 	kenticoURLs = []struct {
 		method     string
@@ -62,7 +64,7 @@ var (
 	}{
 		{"Kentico system URL", regexp.MustCompile(`(?i)/CMSPages/(?:GetResource\.ashx|GetDocLink\.ashx|GetFile\.aspx|PortalTemplate\.aspx|logon\.aspx)|/CMS(?:Scripts|Modules|WebParts)/`), 95, true},
 		{"Kentico MVC files", regexp.MustCompile(`(?i)/Kentico/(?:Scripts|Content)/`), 85, true},
-		{"Kentico page builder files", regexp.MustCompile(`(?i)/_content/Kentico\.|/Kentico\.(?:Resource|PageBuilder|FormBuilder|Components)/`), 90, false},
+		{"Kentico page builder files", regexp.MustCompile(`(?i)/_content/Kentico\.|/Kentico\.(?:Resource|Activities|PageBuilder|FormBuilder|Components)/`), 90, false},
 		{"Kentico media library URL", regexp.MustCompile(`(?i)/getmedia/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/`), 60, false},
 		{"Kentico attachment URL", regexp.MustCompile(`(?i)/getattachment/`), 40, false},
 	}
@@ -77,6 +79,10 @@ var (
 
 	passwordInputRe = regexp.MustCompile(`(?i)<input[^>]+type=["']?password`)
 	kenticoLoginRe  = regexp.MustCompile(`(?i)/CMSPages/|class=["'][^"']*\blogon-page\b`)
+
+	// The administration of Xperience by Kentico is a script application:
+	// its page has no form, but names its modules.
+	xperienceAdminRe = regexp.MustCompile(`(?i)<title>\s*Xperience Admin\b|@kentico/xperience-admin-`)
 
 	crawlSkipKenticoRe = regexp.MustCompile(`(?i)/(?:CMSPages|CMSModules|CMSInstall|CMSScripts|Admin|getmedia|getattachment)(?:/|$)`)
 )
@@ -128,8 +134,9 @@ func (s *Scanner) detectKentico(ctx context.Context) *Kentico {
 		add(true, Evidence{Method: "Homepage redirect", Mode: modePassive, URL: s.base.String(), Value: s.home.resp.URL.String(), Confidence: 95})
 	}
 	if combine(k.Evidence) < minKenticoConfidence && s.aggressive() {
-		if u := s.kenticoLogin(ctx); u != "" {
-			add(true, Evidence{Method: "Login page", Mode: modeAggressive, URL: u, Confidence: 95})
+		if u, legacy := s.kenticoLogin(ctx); u != "" {
+			k.current = !legacy
+			add(legacy, Evidence{Method: "Login page", Mode: modeAggressive, URL: u, Confidence: 95})
 		}
 	}
 	if combine(k.Evidence) < minKenticoConfidence {
@@ -172,7 +179,7 @@ func kenticoMajor(v string) int {
 // setProduct names the product as closely as the evidence allows.
 func (k *Kentico) setProduct() {
 	switch m := kenticoMajor(k.Version.Number); {
-	case m > 13:
+	case m > 13, m == 0 && k.current:
 		k.Product = "Xperience by Kentico"
 	case m == 13:
 		k.Product = "Kentico Xperience 13"
@@ -210,7 +217,11 @@ func (s *Scanner) runKenticoChecks(ctx context.Context) {
 
 	// Pages only the older products have answered: that says which it is.
 	for _, f := range s.res.InterestingFindings {
-		if f.ID == idKenticoLogin || f.ID == idKenticoInstaller || f.ID == idKenticoStaging {
+		if f.ID == idKenticoLogin {
+			k.current = strings.HasSuffix(f.URL, "/"+xperienceAdminPath)
+			k.Legacy = k.Legacy || !k.current
+		}
+		if f.ID == idKenticoInstaller || f.ID == idKenticoStaging {
 			k.Legacy = true
 		}
 	}
@@ -234,7 +245,11 @@ func (s *Scanner) matchKentico() {
 		}
 		return
 	}
-	k.Vulnerabilities, k.Possible = s.splitPossible(vulndb.MatchKentico(s.data.vulns, detected(k.Version)))
+	ms := vulndb.MatchKentico(s.data.vulns, detected(k.Version))
+	if k.current && !k.Legacy && k.Version.Number == "" {
+		ms = vulndb.WithoutLegacyKentico(ms)
+	}
+	k.Vulnerabilities, k.Possible = s.splitPossible(ms)
 }
 
 // kenticoSupport reports a release that gets no more hotfixes, or soon
@@ -286,25 +301,28 @@ func (s *Scanner) kenticoPage(ctx context.Context, ref string) (string, *httpcli
 	return u.String(), res
 }
 
-// kenticoLogin returns the URL of Kentico's login page, or "".
-func (s *Scanner) kenticoLogin(ctx context.Context) string {
-	u, res := s.kenticoPage(ctx, kenticoLoginPath)
-	if res == nil || !passwordInputRe.Match(res.Body) || !kenticoLoginRe.Match(res.Body) {
-		return ""
+// kenticoLogin returns the URL of Kentico's login page, or "", and whether
+// it is the one of Xperience 13 and earlier.
+func (s *Scanner) kenticoLogin(ctx context.Context) (u string, legacy bool) {
+	if u, res := s.kenticoPage(ctx, kenticoLoginPath); res != nil && passwordInputRe.Match(res.Body) && kenticoLoginRe.Match(res.Body) {
+		return u, true
 	}
-	return u
+	if u, res := s.kenticoPage(ctx, xperienceAdminPath); res != nil && xperienceAdminRe.Match(res.Body) {
+		return u, false
+	}
+	return "", false
 }
 
 func (s *Scanner) checkKenticoLogin(ctx context.Context) []Finding {
 	if !s.aggressive() {
 		return nil
 	}
-	u := s.kenticoLogin(ctx)
+	u, _ := s.kenticoLogin(ctx)
 	if u == "" {
 		return nil
 	}
 	return finding(idKenticoLogin, "The Kentico administration login page is public", SeverityLow, u, direct(u, 100),
-		"Allow the administration (/Admin, /CMSPages/logon.aspx) from trusted addresses only.")
+		"Allow the administration (/admin and, up to Xperience 13, /CMSPages/logon.aspx) from trusted addresses only.")
 }
 
 func (s *Scanner) checkKenticoInstaller(ctx context.Context) []Finding {

@@ -268,15 +268,15 @@ A Kentico site gets its own, smaller scan. Signals are combined as independent p
 
 | Check | How |
 |---|---|
-| Detection | Cookies (`CMSPreferredCulture`, `CMSCsrfCookie`, `CMSCurrentTheme`, `CMSCookieLevel`), URLs in the pages (`/CMSPages/GetResource.ashx` and other system pages, `/Kentico/Scripts/`, `/_content/Kentico.…`, `/Kentico.Resource/`, `/getmedia/<GUID>/`; `/getattachment/` alone is not enough), the `__CMSCsrfToken` field, the meta generator, and a homepage that redirects to Kentico's login or installer. Outside passive mode, `/CMSPages/logon.aspx` as a fallback |
+| Detection | Cookies (`CMSPreferredCulture`, `CMSCsrfCookie`, `CMSCurrentTheme`, `CMSCookieLevel`, `CMSLandingPageLoaded`), URLs in the pages (`/CMSPages/GetResource.ashx` and other system pages, `/Kentico/Scripts/`, `/_content/Kentico.…`, `/Kentico.Resource/`, `/getmedia/<GUID>/`; `/getattachment/` alone is not enough), the `__CMSCsrfToken` field, the meta generator, and a homepage that redirects to Kentico's login or installer. Outside passive mode, `/CMSPages/logon.aspx`, then `/admin` (Xperience by Kentico), as a fallback |
 | Version | The meta generator's build, 90%; 60% when it ends in `.0` (it may leave the hotfix out) or is older than version 8 (the build is not the hotfix) |
 | `kentico-support` | medium: a release that is no longer supported; low: Xperience 13 until its support ends on 2026-12-31. Without a version, it is enough that a page or file only Xperience 13 and earlier have was seen |
-| `kentico-login` | low: `GET /CMSPages/logon.aspx` with a password field |
+| `kentico-login` | low: `GET /CMSPages/logon.aspx` with a password field, or `GET /admin` answering with the administration of Xperience by Kentico |
 | `kentico-installer` | high: `GET /CMSInstall/install.aspx` showing the database setup |
 | `kentico-staging` | low: `GET /CMSPages/Staging/SyncServer.asmx` answers. That does not show that the service is on, and the authentication bypasses are not tested: that would be exploiting it |
 | Shared with WordPress | Response and security headers, `robots.txt`, JavaScript libraries (from the homepage and the pages it links to, `.aspx` included) |
 
-Vulnerabilities come from the CVE List: records whose vendor or product is Kentico or, for older records that name no product, whose description is about Kentico. Those give a range per branch in words ("9.0 before 9.0.51 and 10.0 before 10.0.48"), which is read from the description. With an unknown version every match is **possible**. A range without a lower bound that ends on a newer major version than the detected one is at most **likely**. Older records have no CVSS score in the CVE List, so NVD's is built in, and the title says when Kentico disputes the vulnerability.
+Vulnerabilities come from the CVE List: records whose vendor or product is Kentico or, for older records that name no product, whose description is about Kentico. Those give a range per branch in words ("9.0 before 9.0.51 and 10.0 before 10.0.48"), which is read from the description. With an unknown version every match is **possible**, without those limited to release 13 and earlier when the administration is that of Xperience by Kentico. A range without a lower bound that ends on a newer major version than the detected one is at most **likely**. Older records have no CVSS score in the CVE List, so NVD's is built in, and the title says when Kentico disputes the vulnerability.
 
 ## Compared with WPScan
 
