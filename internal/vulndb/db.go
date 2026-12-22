@@ -26,6 +26,7 @@ const (
 	KindCore   = "core"
 	KindPlugin = "plugin"
 	KindTheme  = "theme"
+	// KindKentico is in kentico.go.
 )
 
 // CoreSlug is the slug core vulnerabilities are stored under.
@@ -59,7 +60,7 @@ func SourceLabel(source string) string {
 type Vuln struct {
 	ID         string   `json:"id"` // the source's ID: a Wordfence UUID or a CVE ID
 	Title      string   `json:"title"`
-	Kind       string   `json:"kind"`                   // core, plugin or theme
+	Kind       string   `json:"kind"`                   // core, plugin, theme or kentico
 	Slug       string   `json:"slug"`                   // "wordpress" for core
 	Guessed    bool     `json:"slug_guessed,omitempty"` // the slug was derived from the product name
 	Affected   []Range  `json:"affected"`
@@ -79,8 +80,13 @@ type SourceFile struct {
 	Source          string    `json:"source"`
 	UpdatedAt       time.Time `json:"updated_at"`
 	Release         string    `json:"release,omitempty"` // the upstream release the data came from, when it has one
+	Format          int       `json:"format,omitempty"`  // of the CVE List file: CVEFormat when this cmsrecon wrote it
 	Vulnerabilities []*Vuln   `json:"vulnerabilities"`
 }
+
+// CVEFormat changes when more is read from the CVE List, so that an
+// update reads a release it already has again. 2 added Kentico.
+const CVEFormat = 2
 
 // WriteSource stores f as gzipped JSON. The file is replaced atomically, so
 // an interrupted update keeps the previous data.

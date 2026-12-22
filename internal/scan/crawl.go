@@ -60,12 +60,18 @@ func (s *Scanner) crawl(ctx context.Context) *crawlResult {
 				read++
 			}
 		}
-		s.endStep(ctx, stepPages, countSummary(read, "pages read for plugins and themes", "no extra page read"))
+		what := "pages read for plugins and themes"
+		if s.res.Kentico != nil {
+			what = "pages read for libraries"
+		}
+		s.endStep(ctx, stepPages, countSummary(read, what, "no extra page read"))
 	}()
 	var candidates []string
-	if idx := s.sitemapIndex(ctx); idx != nil {
-		r.pages = append(r.pages, labelledPage{"sitemap", modeAggressive, idx})
-		candidates = append(candidates, s.sitemapPages(ctx, idx, r.postTypes)...)
+	if s.res.Kentico == nil { // the sitemap names tried are those of WordPress and its plugins
+		if idx := s.sitemapIndex(ctx); idx != nil {
+			r.pages = append(r.pages, labelledPage{"sitemap", modeAggressive, idx})
+			candidates = append(candidates, s.sitemapPages(ctx, idx, r.postTypes)...)
+		}
 	}
 	candidates = append(candidates, s.homeLinks()...)
 
@@ -82,7 +88,9 @@ func (s *Scanner) crawl(ctx context.Context) *crawlResult {
 	}
 	// The login page loads security, captcha and social login plugins.
 	login := s.loginURL()
-	urls = append(urls, login)
+	if s.res.Kentico == nil {
+		urls = append(urls, login)
+	}
 
 	st.Update(stepPages, fmt.Sprintf("%d pages", len(urls)))
 	pages := make([]*page, len(urls))
@@ -262,6 +270,9 @@ func firstLinks(s *Scanner, links []*url.URL, n int) []string {
 // ?page_id=2), so that no link with side effects (add to cart, log out)
 // is followed.
 func (s *Scanner) crawlable(u *url.URL) bool {
+	if s.res.Kentico != nil {
+		return s.kenticoCrawlable(u)
+	}
 	if !s.client.InScope(u) || !strings.HasPrefix(u.Path, s.base.Path) || crawlSkipPathRes.MatchString(u.Path) {
 		return false
 	}

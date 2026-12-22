@@ -1,0 +1,258 @@
+package scan
+
+import (
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/theodoros997/cmsrecon/internal/cli"
+	"github.com/theodoros997/cmsrecon/internal/vulndb"
+)
+
+const kenticoLoginHTML = `<html><head><link href="/CMSPages/GetResource.ashx?stylesheetfile=/App_Themes/Default/bootstrap.css" rel="stylesheet" /></head>
+<body><form method="post" action="./logon.aspx" id="form1" class="logon-page"><input type="hidden" name="__VIEWSTATE" value="x" />
+<input name="Login1$UserName" type="text" /><input name="Login1$Password" type="password" /></form></body></html>`
+
+const kenticoStagingHTML = `<html><head><title>SyncServer Web Service</title></head><body><h1>SyncServer</h1><ul><li>ProcessSynchronizationTaskData</li></ul></body></html>`
+
+// newFakeKentico is a Kentico site whose homepage has head in its <head>.
+func newFakeKentico(t *testing.T, head string) *fakeWP {
+	f := newFakeWP(t)
+	f.fallback = respond(404, "text/html", "<html><body><h1>404</h1><p>There is no such page.</p></body></html>")
+	f.routes["/"] = respond(200, "text/html", `<html><head><title>Lab</title>`+head+`</head>
+<body><a href="/About-us.aspx">About</a><a href="/CMSPages/logon.aspx">Editors</a><p>Welcome to the lab site, with enough text to be a page.</p></body></html>`,
+		"Set-Cookie", "CMSPreferredCulture=en-US; path=/", "Server", "Microsoft-IIS/10.0", "X-AspNet-Version", "4.0.30319")
+	f.routes["/About-us.aspx"] = respond(200, "text/html", `<html><head><script src="/scripts/jquery-1.8.3.min.js"></script></head><body>About the lab.</body></html>`)
+	return f
+}
+
+// kenticoData writes a data directory with two Kentico vulnerabilities.
+func kenticoData(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	v := func(cve, to, sev string) *vulndb.Vuln {
+		return &vulndb.Vuln{ID: cve, Title: "Kentico " + cve, Kind: vulndb.KindKentico, Slug: vulndb.KenticoSlug, CVE: []string{cve},
+			Severity: sev, Affected: []vulndb.Range{{To: to}}, Fixed: []string{to}}
+	}
+	err := vulndb.WriteSource(filepath.Join(dir, vulndb.CVEFile), &vulndb.SourceFile{Source: vulndb.SourceCVE, UpdatedAt: time.Now(),
+		Format: vulndb.CVEFormat, Vulnerabilities: []*vulndb.Vuln{v("CVE-2030-0001", "8.2.10", SeverityHigh), v("CVE-2030-0002", "13.0.178", SeverityCritical)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestKenticoScan(t *testing.T) {
+	f := newFakeKentico(t, `<meta name="generator" content="Kentico 8.2 (build 8.2.5) FREE LICENSE" />`)
+	f.routes["/CMSPages/logon.aspx"] = respond(200, "text/html", kenticoLoginHTML)
+	f.routes["/CMSPages/Staging/SyncServer.asmx"] = respond(200, "text/html", kenticoStagingHTML)
+	f.routes["/CMSInstall/install.aspx"] = respond(200, "text/html", `<html><title>Kentico Database Setup</title><label>SQLServer</label></html>`)
+	o := options(f.URL(), cli.ModeMixed)
+	o.DataDir = kenticoData(t)
+	r := runScan(t, o)
+
+	k := r.Kentico
+	if r.Status != StatusCompleted || k == nil {
+		t.Fatalf("status = %s, stop = %+v, kentico = %+v", r.Status, r.Stop, k)
+	}
+	if r.WordPress != nil {
+		t.Errorf("wordpress = %+v", r.WordPress)
+	}
+	if k.Product != "Kentico 8" || k.Version.Number != "8.2.5" || k.Version.Confidence < vulndb.ConfirmedConfidence {
+		t.Errorf("product %q, version %+v", k.Product, k.Version)
+	}
+	want := []string{idKenticoInstaller, idKenticoSupport, idKenticoStaging, idKenticoLogin, idHeaders, idSecurityHeaders}
+	if got := findingIDs(r); !slices.Equal(got, want) {
+		t.Errorf("findings = %v, want %v", got, want)
+	}
+	if len(k.Vulnerabilities) != 2 || k.Vulnerabilities[0].Verdict != VerdictConfirmed || k.Vulnerabilities[1].Verdict != VerdictLikely {
+		t.Errorf("vulnerabilities = %+v", k.Vulnerabilities)
+	}
+	if c := r.VulnerabilityCounts; c.Confirmed != 1 || c.Likely != 1 {
+		t.Errorf("counts = %+v", c)
+	}
+	if !r.Summary.VulnerabilitiesChecked || !slices.ContainsFunc(r.Summary.Risks, func(x Risk) bool { return x.Component == "Kentico 8.2.5" }) {
+		t.Errorf("summary = %+v", r.Summary)
+	}
+	// The .aspx page is crawled, for its libraries.
+	if len(r.JSLibraries) != 1 || r.JSLibraries[0].Version.Number != "1.8.3" {
+		t.Errorf("libraries = %+v", r.JSLibraries)
+	}
+	for _, req := range f.requested() {
+		if strings.Contains(req, "wp-") || !strings.HasPrefix(req, "GET ") && !strings.HasPrefix(req, "HEAD ") {
+			t.Errorf("a Kentico scan sent %s", req)
+		}
+	}
+}
+
+func TestKenticoUnknownVersion(t *testing.T) {
+	f := newFakeKentico(t, "")
+	o := options(f.URL(), cli.ModeMixed)
+	o.DataDir = kenticoData(t)
+	r := runScan(t, o)
+	k := r.Kentico
+	if k == nil || k.Version.Number != "" {
+		t.Fatalf("kentico = %+v", k)
+	}
+	if len(k.Vulnerabilities) != 0 || k.Possible == nil || k.Possible.Count != 2 || k.Possible.FixedIn != "13.0.178" || r.VulnerabilityCounts.Possible != 2 {
+		t.Errorf("vulnerabilities = %+v, possible = %+v", k.Vulnerabilities, k.Possible)
+	}
+	for _, id := range []string{idKenticoLogin, idKenticoInstaller, idKenticoStaging} {
+		if findingByID(r, id) != nil {
+			t.Errorf("%s reported for a 404", id)
+		}
+	}
+	o.ShowPossible = true
+	if r = runScan(t, o); len(r.Kentico.Vulnerabilities) != 2 {
+		t.Errorf("--possible lists %+v", r.Kentico.Vulnerabilities)
+	}
+}
+
+func TestKenticoWithoutItsData(t *testing.T) {
+	// Data from before cmsrecon kept Kentico records, or none.
+	f := newFakeKentico(t, "")
+	o := options(f.URL(), cli.ModeMixed)
+	o.DataDir = writeData(t)
+	r := runScan(t, o)
+	if r.Kentico == nil || r.Summary.VulnerabilitiesChecked {
+		t.Errorf("kentico = %+v, checked = %v", r.Kentico, r.Summary.VulnerabilitiesChecked)
+	}
+	if !slices.ContainsFunc(r.Notices, func(n string) bool { return strings.Contains(n, "no Kentico vulnerabilities") }) {
+		t.Errorf("notices = %q", r.Notices)
+	}
+}
+
+func TestKenticoSoft404(t *testing.T) {
+	// Every path answers 200 with a page of the site that has a login form.
+	f := newFakeKentico(t, "")
+	page := `<html><head><script src="/CMSPages/GetResource.ashx?scriptfile=a.js"></script></head><body><p>We could not find that page, sorry.</p>
+<form><input type="password" name="p" /></form> Kentico SyncServer Database Setup SQLServer</body></html>`
+	f.fallback = respond(200, "text/html", page)
+	r := runScan(t, options(f.URL(), cli.ModeMixed))
+	if r.Kentico == nil {
+		t.Fatal("not detected")
+	}
+	for _, id := range []string{idKenticoLogin, idKenticoInstaller, idKenticoStaging} {
+		if findingByID(r, id) != nil {
+			t.Errorf("%s reported for a soft 404", id)
+		}
+	}
+}
+
+func TestKenticoAdminHost(t *testing.T) {
+	// The administration of Xperience 13 runs on its own host, whose
+	// homepage redirects to the login page; /CMSPages/ itself is a 403.
+	f := newFakeWP(t)
+	f.fallback = respond(404, "text/html", "<html><body>Not here.</body></html>")
+	f.routes["/"] = redirect(302, "/CMSPages/logon.aspx?ReturnUrl=%2f")
+	f.routes["/CMSPages/"] = respond(403, "text/html", "Forbidden")
+	f.routes["/CMSPages/logon.aspx"] = respond(200, "text/html", kenticoLoginHTML)
+	r := runScan(t, options(f.URL(), cli.ModeMixed))
+	if r.Status != StatusCompleted || r.Kentico == nil || findingByID(r, idKenticoLogin) == nil {
+		t.Fatalf("status = %s, stop = %+v, kentico = %+v, findings = %v", r.Status, r.Stop, r.Kentico, findingIDs(r))
+	}
+	if r.Target.EffectiveURL != f.URL() {
+		t.Errorf("effective URL = %s, want %s", r.Target.EffectiveURL, f.URL())
+	}
+	// Followed redirects that never settle still end.
+	f.routes["/CMSPages/logon.aspx"] = redirect(302, "/CMSPages/logon.aspx?ReturnUrl=%2f")
+	if r = runScan(t, options(f.URL(), cli.ModeMixed)); r.Stop == nil || r.Stop.Code != StopRedirect {
+		t.Errorf("a redirect loop gave status %s, stop %+v", r.Status, r.Stop)
+	}
+}
+
+func TestKenticoFoundByItsLoginPageOnly(t *testing.T) {
+	f := newFakeWP(t)
+	f.fallback = respond(404, "text/html", "<html><body>Not here.</body></html>")
+	f.routes["/"] = respond(200, "text/html", "<html><body>A plain page.</body></html>")
+	f.routes["/CMSPages/logon.aspx"] = respond(200, "text/html", kenticoLoginHTML)
+	if r := runScan(t, options(f.URL(), cli.ModeMixed)); r.Kentico == nil {
+		t.Errorf("stop = %+v", r.Stop)
+	}
+	// Passive mode guesses no path.
+	if r := runScan(t, options(f.URL(), cli.ModePassive)); r.Kentico != nil || r.Stop == nil || r.Stop.Code != StopNotWordPress {
+		t.Errorf("passive: kentico = %+v, stop = %+v", r.Kentico, r.Stop)
+	}
+}
+
+func TestKenticoPassiveModeOnlyReadsPages(t *testing.T) {
+	f := newFakeKentico(t, "")
+	r := runScan(t, options(f.URL(), cli.ModePassive))
+	if r.Kentico == nil || len(f.requested()) != 2 {
+		t.Errorf("kentico = %+v, requests = %v", r.Kentico, f.requested())
+	}
+}
+
+func TestWordPressWinsOverKentico(t *testing.T) {
+	f := newFakeWP(t).addBaseSite()
+	home := f.routes["/"]
+	f.routes["/"] = func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "CMSPreferredCulture", Value: "en-US"})
+		home(w, r)
+	}
+	if r := runScan(t, options(f.URL(), cli.ModeMixed)); r.Kentico != nil || !r.WordPress.Detected {
+		t.Errorf("kentico = %+v, wordpress = %+v", r.Kentico, r.WordPress)
+	}
+}
+
+func TestKenticoWeakSignalIsNotEnough(t *testing.T) {
+	f := newFakeWP(t)
+	f.fallback = respond(404, "text/html", "Not here.")
+	f.routes["/"] = respond(200, "text/html", `<html><body><img src="/getattachment/logo.png" /></body></html>`)
+	if r := runScan(t, options(f.URL(), cli.ModeMixed)); r.Kentico != nil {
+		t.Errorf("kentico = %+v", r.Kentico)
+	}
+}
+
+func TestKenticoVersion(t *testing.T) {
+	tests := []struct {
+		generator, number string
+		certain           bool
+	}{
+		{"Kentico 8.2 (build 8.2.41) FREE LICENSE", "8.2.41", true},
+		{"Kentico 10.0 (build 10.0.12)", "10.0.12", true},
+		{"Kentico 8.0 (build 8.0.0) FREE LICENSE", "8.0.0", false},      // may leave the hotfix out
+		{"Kentico CMS 7.0 (build 7.0.4737) FREE LICENSE", "7.0", false}, // a build number, not a hotfix
+		{"Kentico CMS", "", false},
+		{"WordPress 6.4", "", false},
+	}
+	for _, tt := range tests {
+		n, conf := kenticoGenerator(tt.generator)
+		if n != tt.number || (conf >= vulndb.ConfirmedConfidence) != tt.certain {
+			t.Errorf("%q = %q, %d%%", tt.generator, n, conf)
+		}
+	}
+}
+
+func TestKenticoSupport(t *testing.T) {
+	before := time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)
+	after := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	ver := func(n string) *Version { return &Version{Number: n, Confidence: 90} }
+	tests := []struct {
+		name string
+		k    *Kentico
+		at   time.Time
+		want string // severity; "" for no finding
+	}{
+		{"12", &Kentico{Version: ver("12.0.5")}, before, SeverityMedium},
+		{"13 before the end", &Kentico{Version: ver("13.0.219")}, before, SeverityLow},
+		{"13 after the end", &Kentico{Version: ver("13.0.219")}, after, SeverityMedium},
+		{"13 or earlier before", &Kentico{Legacy: true, Version: &Version{}}, before, SeverityLow},
+		{"13 or earlier after", &Kentico{Legacy: true, Version: &Version{}}, after, SeverityMedium},
+		{"unknown generation", &Kentico{Version: &Version{}}, after, ""},
+		{"Xperience by Kentico", &Kentico{Version: ver("31.0.0")}, after, ""},
+	}
+	for _, tt := range tests {
+		fs := kenticoSupport(tt.k, "http://example.com/", tt.at)
+		got := ""
+		if len(fs) == 1 {
+			got = fs[0].Severity
+		}
+		if got != tt.want {
+			t.Errorf("%s: %q, want %q (%+v)", tt.name, got, tt.want, fs)
+		}
+	}
+}

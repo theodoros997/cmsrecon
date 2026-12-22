@@ -72,7 +72,9 @@ func (s *Scanner) dataSummary() string {
 
 func (s *Scanner) preflightSummary() string {
 	out := "WordPress at " + s.base.String()
-	if s.res.WordPress != nil && !s.res.WordPress.Detected {
+	if k := s.res.Kentico; k != nil {
+		out = k.Product + " at " + s.base.String()
+	} else if s.res.WordPress != nil && !s.res.WordPress.Detected {
 		out = "not WordPress, scanning anyway (--force): " + s.base.String()
 	}
 	if ws := s.res.WebServer; ws != nil && ws.Header != "" {
@@ -180,6 +182,9 @@ func (s *Scanner) withExploits() int {
 		}
 	}
 	count(r.CoreVulnerabilities)
+	if r.Kentico != nil {
+		count(r.Kentico.Vulnerabilities)
+	}
 	for t := r.MainTheme; t != nil; t = t.Parent {
 		count(t.Vulnerabilities)
 	}

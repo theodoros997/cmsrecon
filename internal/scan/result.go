@@ -57,6 +57,7 @@ type Result struct {
 
 	WebServer           *WebServer      `json:"web_server"`
 	WordPress           *WordPress      `json:"wordpress"`
+	Kentico             *Kentico        `json:"kentico,omitempty"` // set when the site runs Kentico instead
 	InterestingFindings []Finding       `json:"interesting_findings"`
 	Version             *Version        `json:"version"`
 	CoreVulnerabilities []Vulnerability `json:"core_vulnerabilities"`
@@ -177,6 +178,29 @@ type WordPress struct {
 	Detected   bool       `json:"detected"`
 	ContentURL string     `json:"content_url,omitempty"` // the wp-content directory
 	Evidence   []Evidence `json:"evidence"`
+}
+
+// Kentico is what was found out about a Kentico site.
+type Kentico struct {
+	Product    string     `json:"product"` // as closely as the evidence allows, e.g. "Kentico Xperience 13"
+	Legacy     bool       `json:"legacy"`  // it has pages or files that only Xperience 13 and earlier have
+	Confidence int        `json:"confidence"`
+	Version    *Version   `json:"version"` // most sites do not show it
+	Evidence   []Evidence `json:"evidence"`
+
+	// VulnerabilitiesChecked is false when the data has no Kentico
+	// vulnerabilities to match.
+	VulnerabilitiesChecked bool            `json:"vulnerabilities_checked"`
+	Vulnerabilities        []Vulnerability `json:"vulnerabilities"`
+	Possible               *PossibleVulns  `json:"possible_vulnerabilities,omitempty"`
+}
+
+// Number is the detected version number, or "".
+func (k *Kentico) Number() string {
+	if k == nil || k.Version == nil {
+		return ""
+	}
+	return k.Version.Number
 }
 
 // Evidence is one signal behind a finding, version or theme.
@@ -409,6 +433,11 @@ func (r *Result) normalize() {
 	}
 	if r.WordPress != nil {
 		r.WordPress.Evidence = nonNil(r.WordPress.Evidence)
+	}
+	if k := r.Kentico; k != nil {
+		k.Evidence = nonNil(k.Evidence)
+		k.Version.normalize()
+		k.Vulnerabilities = normalizeVulns(k.Vulnerabilities)
 	}
 	r.Version.normalize()
 	r.CoreVulnerabilities = normalizeVulns(r.CoreVulnerabilities)

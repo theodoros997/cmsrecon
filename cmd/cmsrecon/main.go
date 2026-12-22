@@ -1,4 +1,4 @@
-// Command cmsrecon is a WordPress reconnaissance scanner for authorized
+// Command cmsrecon is a WordPress and Kentico reconnaissance scanner for authorized
 // security assessments.
 package main
 
@@ -37,10 +37,10 @@ const (
 	exitInterrupted = 130 // interrupted with Ctrl-C; the partial report is still written
 )
 
-const usage = `cmsrecon - WordPress reconnaissance for authorized security assessments
+const usage = `cmsrecon - WordPress and Kentico reconnaissance for authorized security assessments
 
 Usage:
-  cmsrecon scan [options] URL   Scan a WordPress site (run "cmsrecon scan -h" for options)
+  cmsrecon scan [options] URL   Scan a WordPress or Kentico site (run "cmsrecon scan -h" for options)
   cmsrecon -u URL [options]     Same as "scan", WPScan style
   cmsrecon update               Download or refresh the vulnerability database
   cmsrecon report FILE.json     Render a saved JSON report as cli, html or md

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -55,13 +56,23 @@ func (s *Scanner) preflight(ctx context.Context) bool {
 		return false
 	}
 
+	if len(s.wordPressEvidence()) == 0 {
+		if k := s.detectKentico(ctx); k != nil {
+			s.res.Kentico = k
+			// What is missing or old for WordPress does not matter here.
+			s.res.Notices = slices.DeleteFunc(s.res.Notices, func(n string) bool {
+				return strings.Contains(n, "WordPress") || strings.Contains(n, "Wordfence")
+			})
+			return true
+		}
+	}
 	wp := s.detectWordPress(ctx)
 	if contentFound {
 		wp.ContentURL = content.String()
 	}
 	s.res.WordPress = wp
 	if !wp.Detected && !s.opts.Force {
-		s.stop(StopNotWordPress, "The site does not look like WordPress.", "Use --force to scan it anyway.")
+		s.stop(StopNotWordPress, "The site does not look like WordPress or Kentico.", "Use --force to scan it anyway.")
 		return false
 	}
 	return true
@@ -148,9 +159,10 @@ func isTimeoutErr(err error) bool {
 // the same host, and other redirects only with --follow-redirect.
 func (s *Scanner) fetchHomepage(ctx context.Context) (*httpclient.Response, bool) {
 	u := s.base
+	get := u // the URL to request: u, or a page under it that redirects lead to
 	seen := map[string]bool{u.String(): true}
 	for {
-		res, err := s.client.Get(ctx, u.String())
+		res, err := s.client.Get(ctx, get.String())
 		if err != nil {
 			why, hint := connectError(err, s.opts)
 			s.stop(StopConnectionFailed, fmt.Sprintf("Could not connect to %s: %s.", u, why), hint)
@@ -201,6 +213,12 @@ func (s *Scanner) fetchHomepage(ctx context.Context) (*httpclient.Response, bool
 		// As in WPScan, a redirect within the scope (the target host or a
 		// --scope domain) is followed; others only with --follow-redirect.
 		next := normalizeBase(loc)
+		nextGet := next
+		if m := kenticoEntryRe.FindStringSubmatch(loc.Path); m != nil {
+			root := *loc
+			root.Path = m[1]
+			next, nextGet = normalizeBase(&root), loc
+		}
 		red := Redirect{From: u.String(), To: loc.String(), Status: res.StatusCode}
 		switch {
 		case s.client.InScope(next):
@@ -217,13 +235,13 @@ func (s *Scanner) fetchHomepage(ctx context.Context) (*httpclient.Response, bool
 				fmt.Sprintf("Use --follow-redirect, or --scope %s, to scan it.", next.Hostname()))
 			return nil, false
 		}
-		if seen[next.String()] || len(s.res.Target.Redirects) >= maxRedirects {
+		if seen[nextGet.String()] || len(s.res.Target.Redirects) >= maxRedirects {
 			s.stop(StopRedirect, fmt.Sprintf("The homepage keeps redirecting (last: %s).", loc),
 				"The site may require a login or redirect every request; try the final URL with -u.")
 			return nil, false
 		}
-		seen[next.String()] = true
-		u = next
+		seen[nextGet.String()] = true
+		u, get = next, nextGet
 	}
 }
 
@@ -411,6 +429,21 @@ var loginFormRe = regexp.MustCompile(`(?i)<form[^>]+(?:id|name)=["']loginform["'
 // detectWordPress looks for WordPress in the pages fetched so far and, unless
 // the mode is passive, in the login page.
 func (s *Scanner) detectWordPress(ctx context.Context) *WordPress {
+	wp := &WordPress{Evidence: s.wordPressEvidence()}
+	if len(wp.Evidence) == 0 && s.aggressive() {
+		u := s.loginURL()
+		if res := s.get(ctx, u); res != nil && res.StatusCode == 200 && loginFormRe.Match(res.Body) {
+			wp.Evidence = append(wp.Evidence, Evidence{
+				Method: "Login page", Mode: modeAggressive, URL: u, Confidence: 90,
+			})
+		}
+	}
+	wp.Detected = len(wp.Evidence) > 0
+	return wp
+}
+
+// wordPressEvidence is what the pages fetched so far say about WordPress.
+func (s *Scanner) wordPressEvidence() []Evidence {
 	wp := &WordPress{}
 	for _, p := range s.pages() {
 		for _, u := range s.scopedURLs(p.page) {
@@ -444,14 +477,5 @@ func (s *Scanner) detectWordPress(ctx context.Context) *WordPress {
 			Method: "X-Pingback header", Mode: modePassive, URL: s.base.String(), Value: xp, Confidence: 80,
 		})
 	}
-	if len(wp.Evidence) == 0 && s.aggressive() {
-		u := s.loginURL()
-		if res := s.get(ctx, u); res != nil && res.StatusCode == 200 && loginFormRe.Match(res.Body) {
-			wp.Evidence = append(wp.Evidence, Evidence{
-				Method: "Login page", Mode: modeAggressive, URL: u, Confidence: 90,
-			})
-		}
-	}
-	wp.Detected = len(wp.Evidence) > 0
-	return wp
+	return wp.Evidence
 }

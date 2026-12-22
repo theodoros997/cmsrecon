@@ -1,6 +1,6 @@
 # cmsrecon
 
-WordPress reconnaissance for authorized security assessments. cmsrecon runs the same kind of checks as WPScan, with vulnerability matching that needs no paid API subscription.
+WordPress reconnaissance for authorized security assessments, with basic support for [Kentico](#kentico-sites). On WordPress, cmsrecon runs the same kind of checks as WPScan, with vulnerability matching that needs no paid API subscription.
 
 > **Status: v1 feature-complete, not yet released.** `cmsrecon scan` runs the pre-flight checks, the interesting findings, core version detection, theme, plugin, JavaScript library and user enumeration, the backup searches, and matches everything it finds against offline vulnerability data that `cmsrecon update` downloads. See the [roadmap](#roadmap).
 
@@ -95,6 +95,19 @@ Scanning https://example.com/
 ```
 
 It only appears when stderr is a terminal; `--no-progress` turns it off.
+
+### Kentico sites
+
+cmsrecon recognizes Kentico (Kentico CMS, Kentico Xperience and Xperience by Kentico) by itself and runs a smaller scan, with the same command:
+
+- **The product and its support status.** Support for Xperience 13 ends on 2026-12-31; earlier releases are not supported any more. This is reported even when the exact version is unknown, if the site has pages that only Xperience 13 and earlier have.
+- **Exposed pages:** the administration login, the installer and the staging service endpoint. They are only opened: cmsrecon does not test the staging service's authentication bypasses, and says which Nuclei templates do.
+- **JavaScript libraries** with known vulnerabilities, and the response headers.
+- **Vulnerabilities** from the CVE List, with their public exploits. Data downloaded before cmsrecon knew Kentico has none: run `cmsrecon update` once.
+
+Most Kentico sites do not show their version (only a generator tag, mostly on free licences, does). Their vulnerabilities are then *possible*: counted, and listed with `--possible`. Ask the site's owner for the version, or look at it in the administration. The CVE List and the researchers' write-up disagree on the hotfixes that fixed CVE-2025-2746 and CVE-2025-2747; treat anything before 13.0.178 as affected by one of them.
+
+The administration of Xperience 13 often runs on another host than the site: scan both. Kentico has no public catalogue of plugins, so `-e` and the plugin, theme and user options do nothing on a Kentico site, and the estimate of `--dry-run` is for a WordPress one.
 
 ### Reports
 
@@ -209,7 +222,7 @@ These are links only: cmsrecon never downloads or runs exploit code. GitHub repo
 | 0 | The scan completed |
 | 1 | cmsrecon failed, e.g. the report file could not be written |
 | 2 | Invalid command line |
-| 3 | A pre-flight check stopped the scan: unreachable, authentication required, 403, a redirect to an out-of-scope host, not WordPress, hosted on WordPress.com, or an unfinished install. The report says why |
+| 3 | A pre-flight check stopped the scan: unreachable, authentication required, 403, a redirect to an out-of-scope host, neither WordPress nor Kentico, hosted on WordPress.com, or an unfinished install. The report says why |
 | 4 | The scan reached `--max-scan-duration`; the partial report is still written |
 | 5 | The scan completed and found confirmed or likely vulnerabilities (possible ones do not count), as WPScan's exit code 5 |
 | 6 | The target kept failing or refusing requests (a rate limit, a firewall, an outage), so the scan stopped instead of reporting "nothing found"; the partial report is still written and its notices say what happened |
@@ -219,7 +232,7 @@ These are links only: cmsrecon never downloads or runs exploit code. GitHub repo
 
 ## What it checks
 
-- **Pre-flight:** reachability, redirects, WordPress detection, unfinished installs
+- **Pre-flight:** reachability, redirects, WordPress and [Kentico](#kentico-sites) detection, unfinished installs
 - **Interesting findings:** exposed logs, dumps, backup folders, readme, directory listings, XML-RPC, open registration, multisite, a Git repository, an environment file, a `phpinfo()` page, a PHP error log, the database repair page, PHP errors shown to visitors, end-of-life PHP, missing security headers and more
 - **WordPress core version** from feeds, meta tags, assets, the emoji settings, `readme.html`, `wp-links-opml.php`, the install page and the hashes of its static files (compared with WordPress.org's checksums of every release since 3.0), cheapest first, stopping once the version is settled
 - **Plugin versions** from readmes, changelogs, the data plugins pass to their scripts, file banners, translation templates and, for every plugin WordPress.org hosts, the hashes of its files against WordPress.org's checksums of each release
@@ -289,6 +302,7 @@ The figures marked measured come from a real update; the others are estimates, a
 - [x] HTML and Markdown reports, `cmsrecon report` (moved up from v1.1)
 - [x] Config file, `--resolve` and `--vhost`, `--log-requests`, WPScan option names
 - [x] Quiet-first scan order, `--rate`, automatic slowdown and pauses, `--aggressive`
+- [x] Basic Kentico support: detection, exposed pages, support status, vulnerabilities
 - [x] Plugin versions from WordPress.org's checksums, script data and translation templates
 
 **v1.1:** theme hash fingerprinting, closed-plugin detection, SARIF reports.

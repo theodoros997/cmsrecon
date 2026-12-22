@@ -100,7 +100,7 @@ var (
 )
 
 // ParseCVERecord turns a CVE List V5 record into the WordPress core,
-// plugin or theme vulnerabilities it describes. Records about other
+// plugin or theme, or Kentico, vulnerabilities it describes. Records about other
 // software, rejected records and records without usable version ranges
 // give nothing. The slug comes from the record's package name, then from
 // wordpress.org, Trac, Patchstack, WPScan or Wordfence reference URLs,
@@ -118,6 +118,9 @@ func ParseCVERecord(data []byte) []*Vuln {
 	desc := cna.description()
 
 	kind, slugs, guessed := cna.wordpressComponent(rec.Containers.ADP, desc)
+	if kind == "" && cna.aboutKentico(desc) {
+		kind, slugs = KindKentico, []string{KenticoSlug}
+	}
 	if kind == "" {
 		return nil
 	}
@@ -151,7 +154,12 @@ func ParseCVERecord(data []byte) []*Vuln {
 	for _, slug := range slugs {
 		v := base
 		v.Slug = slug
-		v.Affected, v.Fixed = cna.ranges(kind, slug, desc)
+		if kind == KindKentico {
+			v.Affected, v.Fixed = cna.kenticoRanges(desc)
+			v.completeKentico(desc)
+		} else {
+			v.Affected, v.Fixed = cna.ranges(kind, slug, desc)
+		}
 		if len(v.Affected) == 0 {
 			continue
 		}
@@ -515,7 +523,7 @@ func descriptionRange(desc string) (Range, string, bool) {
 
 // ParseCVEZip reads a CVE List V5 archive, such as the
 // "<date>_all_CVEs_at_midnight.zip.zip" release asset, and returns the
-// WordPress vulnerabilities in it. Zip files inside the archive are
+// WordPress and Kentico vulnerabilities in it. Zip files inside the archive are
 // opened too (the release asset is a zip that holds cves.zip). progress,
 // when not nil, is called with the number of records read so far.
 func ParseCVEZip(file string, progress func(records int)) ([]*Vuln, error) {
@@ -561,9 +569,9 @@ func ParseCVEZipContext(ctx context.Context, file string, progress func(records 
 			if progress != nil && n%20000 == 0 {
 				progress(n)
 			}
-			// Most records are not about WordPress; skip them before
-			// decoding.
-			if !bytes.Contains(data, []byte("ordpress")) && !bytes.Contains(data, []byte("ORDPRESS")) {
+			// Most records are about neither; skip them before decoding.
+			if !bytes.Contains(data, []byte("ordpress")) && !bytes.Contains(data, []byte("ORDPRESS")) &&
+				!bytes.Contains(data, []byte("entico")) && !bytes.Contains(data, []byte("ENTICO")) {
 				continue
 			}
 			out = append(out, ParseCVERecord(data)...)

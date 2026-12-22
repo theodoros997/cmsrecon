@@ -45,6 +45,7 @@ var htmlFuncs = template.FuncMap{
 	"minus":       func(a, b int) int { return a - b },
 	"kind":        scan.MediaKind,
 	"sources":     sourcesText,
+	"cms":         cmsName,
 }
 
 // statusText says how the scan ended, for the reports.
@@ -105,7 +106,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WordPress scan: {{.Target.EffectiveURL}}</title>
+<title>{{cms .}} scan: {{.Target.EffectiveURL}}</title>
 <style>
 :root { --fg: #1d2330; --muted: #5d6577; --line: #d9dde5; --bg: #ffffff; --panel: #f5f7fa;
   --critical: #a1131f; --high: #c2410c; --medium: #a16207; --low: #2563eb; --info: #4b5563; --ok: #15803d; }
@@ -132,7 +133,7 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 </head>
 <body>
 <main>
-<h1>WordPress scan report</h1>
+<h1>{{cms .}} scan report</h1>
 <p class="meta">{{.Target.EffectiveURL}} · {{.StartedAt.Format "2006-01-02 15:04 UTC"}} · {{status .}} · {{.Tool.Name}} {{.Tool.Version}}</p>
 
 <h2>Summary</h2>
@@ -155,12 +156,14 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 <td>{{if .Entries}}<ul>{{range .Entries}}<li>{{.}}</li>{{end}}</ul>{{end}}</td></tr>
 {{end}}</table>{{else}}<p class="muted">None.</p>{{end}}
 
-<h2>WordPress</h2>
+{{$r := .}}{{with .Kentico}}<h2>Kentico</h2>
+<table><tr><th>Product</th><td>{{.Product}} (confidence {{.Confidence}}%)</td></tr><tr><th>Version</th><td>{{version .Version}}</td></tr>{{with versionFrom .Version}}<tr><th>Version from</th><td>{{.}}</td></tr>{{end}}{{with foundBy .Evidence}}<tr><th>Found by</th><td>{{.}}</td></tr>{{end}}</table>
+{{template "vulns" .Vulnerabilities}}{{if .Possible}}{{if not .Possible.Listed}}<p class="muted">{{possible .Possible .Version}}</p>{{end}}{{end}}{{else}}<h2>WordPress</h2>
 {{if .Version}}<p>Version: <strong>{{version .Version}}</strong></p>
 {{template "vulns" .CoreVulnerabilities}}{{if .CorePossible}}<p class="muted">{{possible .CorePossible .Version}}</p>{{end}}{{else}}<p class="muted">Not detected.</p>{{end}}
 
 <h2>Themes</h2>
-{{$r := .}}{{range themes .}}<div class="card"><h3>{{.Slug}} <span class="muted">({{role $r .}})</span></h3>
+{{range themes .}}<div class="card"><h3>{{.Slug}} <span class="muted">({{role $r .}})</span></h3>
 <table>{{if .Name}}<tr><th>Name</th><td>{{.Name}}</td></tr>{{end}}<tr><th>Version</th><td>{{version .Version}}</td></tr>{{with versionFrom .Version}}<tr><th>Version from</th><td>{{.}}</td></tr>{{end}}{{if .StyleURL}}<tr><th>Style</th><td>{{.StyleURL}}</td></tr>{{else}}{{with foundBy .Evidence}}<tr><th>Found by</th><td>{{.}}</td></tr>{{end}}{{end}}
 {{if .LastUpdated}}<tr><th>Last updated</th><td>{{.LastUpdated}} (on WordPress.org)</td></tr>{{end}}</table>
 {{range .Warnings}}<p class="warn">{{.}}</p>{{end}}
@@ -175,7 +178,7 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 {{template "vulns" .Vulnerabilities}}{{if .Possible}}<p class="muted">{{possible .Possible .Version}}</p>{{end}}
 {{if .Exploits}}<p><strong>Exploits that name this plugin but no CVE</strong> (check that they apply):</p><ul>{{range .Exploits}}<li>{{exploitRow .}}</li>{{end}}</ul>{{end}}
 </div>{{else}}<p class="muted">None found.</p>{{end}}
-
+{{end}}
 <h2>JavaScript libraries ({{len .JSLibraries}})</h2>
 {{range .JSLibraries}}<div class="card"><h3>{{.Name}} {{if .Version}}{{.Version.Number}}{{end}}</h3>
 {{if .Bundled}}<p class="muted">The copy WordPress ships in wp-includes: it is updated with WordPress.</p>{{end}}

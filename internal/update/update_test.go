@@ -262,6 +262,18 @@ func TestRunDownloadsEverySource(t *testing.T) {
 	if err != nil || !strings.Contains(results[0].Summary, "already up to date") || up.cveFetches.Load() != 1 {
 		t.Errorf("second run: %v %+v, %d downloads", err, results, up.cveFetches.Load())
 	}
+	// Data an older cmsrecon stored, without Kentico, is read again.
+	old, err := vulndb.ReadSource(filepath.Join(dir, vulndb.CVEFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Format = 0
+	if err := vulndb.WriteSource(filepath.Join(dir, vulndb.CVEFile), old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Run(context.Background(), Options{DataDir: dir, Sources: []string{SourceCVE}, Endpoints: up.endpoints()}); err != nil || up.cveFetches.Load() != 2 {
+		t.Errorf("older format: %v, %d downloads, want 2", err, up.cveFetches.Load())
+	}
 	// ... and only asks again for the releases it has no checksums for
 	// (3.0 answered "checksums": false), not for those it has.
 	results, err = Run(context.Background(), Options{DataDir: dir, Sources: []string{SourceCoreHash}, Endpoints: up.endpoints()})

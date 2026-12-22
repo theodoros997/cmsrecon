@@ -635,7 +635,8 @@ const ScanUsage = `Usage:
 
 Target:
   -u, --url URL               Site to scan; http:// is assumed when no scheme is given
-      --force                 Scan even if the site does not look like WordPress or returns 403
+      --force                 Scan even if the site looks like neither WordPress nor Kentico,
+                              or returns 403
       --follow-redirect       Also follow a homepage redirect to an out-of-scope host
                               (redirects within the scope are always followed)
       --scope DOMAINS         Extra in-scope domains, comma separated (e.g. cdn.example.com;
@@ -743,8 +744,8 @@ Exit codes:
   1    cmsrecon failed, e.g. the report file could not be written
   2    Invalid command line
   3    A pre-flight check stopped the scan (unreachable, authentication required,
-       403, out-of-scope redirect, not WordPress, WordPress.com, unfinished
-       install); the report says why
+       403, out-of-scope redirect, neither WordPress nor Kentico, WordPress.com,
+       unfinished install); the report says why
   4    The scan reached --max-scan-duration; the partial report is still written
   5    The scan completed and found confirmed or likely vulnerabilities
   6    The target kept failing or refusing requests (rate limit, firewall,
