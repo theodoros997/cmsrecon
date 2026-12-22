@@ -2,6 +2,7 @@ package vulndb
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -182,6 +183,17 @@ func MatchKentico(db *DB, d Detected) []Match {
 	}
 	SortMatches(ms)
 	return ms
+}
+
+// WithoutLegacyKentico leaves out the matches that only concern release 13
+// and earlier, for a site that is known to run Xperience by Kentico (22 and
+// later) in an unknown version.
+func WithoutLegacyKentico(ms []Match) []Match {
+	return slices.DeleteFunc(ms, func(m Match) bool {
+		return !slices.ContainsFunc(m.Advisory.Sources[0].Affected, func(r Range) bool {
+			return r.To == "" || major(r.To) > 14
+		})
+	})
 }
 
 func major(v string) int {

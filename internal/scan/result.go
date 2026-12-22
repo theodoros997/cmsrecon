@@ -193,6 +193,8 @@ type Kentico struct {
 	VulnerabilitiesChecked bool            `json:"vulnerabilities_checked"`
 	Vulnerabilities        []Vulnerability `json:"vulnerabilities"`
 	Possible               *PossibleVulns  `json:"possible_vulnerabilities,omitempty"`
+
+	current bool // it has the administration of Xperience by Kentico, the product after Xperience 13
 }
 
 // Number is the detected version number, or "".

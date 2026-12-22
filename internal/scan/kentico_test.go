@@ -178,6 +178,50 @@ func TestKenticoFoundByItsLoginPageOnly(t *testing.T) {
 	}
 }
 
+// xperienceAdminHTML is the start of the administration of Xperience by
+// Kentico 32.0.2, as its sample site serves it.
+const xperienceAdminHTML = `<!DOCTYPE html><html lang="en"><head><meta name="xsrf-header" content="RequestVerificationToken">
+<title>Xperience Admin</title><base href="/admin/" />
+<script type='systemjs-importmap'>{"imports":{"@kentico/xperience-admin-base":"/admin/adminresources/kentico.xperience.admin.base/entry.kxh.853ce07af685f74746a4.js"}}</script>
+</head><body><div id="root"></div></body></html>`
+
+func TestXperienceByKentico(t *testing.T) {
+	f := newFakeWP(t)
+	f.fallback = respond(404, "text/html", "<html><body>Not here.</body></html>")
+	f.routes["/"] = respond(200, "text/html", "<html><body>A plain page.</body></html>")
+	f.routes["/admin"] = respond(200, "text/html", xperienceAdminHTML)
+	o := options(f.URL(), cli.ModeMixed)
+	o.DataDir = kenticoData(t)
+	r := runScan(t, o)
+	k := r.Kentico
+	if k == nil {
+		t.Fatalf("not detected: %+v", r.Stop)
+	}
+	if k.Product != "Xperience by Kentico" || k.Legacy {
+		t.Errorf("product %q, legacy %v", k.Product, k.Legacy)
+	}
+	if x := findingByID(r, idKenticoLogin); x == nil || x.URL != f.URL()+"admin" {
+		t.Errorf("login finding = %+v", x)
+	}
+	if x := findingByID(r, idKenticoSupport); x != nil {
+		t.Errorf("the current product is reported as unsupported: %+v", x)
+	}
+	// Both vulnerabilities of the data end at release 13.
+	if len(k.Vulnerabilities) != 0 || k.Possible != nil || !k.VulnerabilitiesChecked {
+		t.Errorf("vulnerabilities = %+v, possible = %+v", k.Vulnerabilities, k.Possible)
+	}
+}
+
+func TestAnotherAdminIsNotKentico(t *testing.T) {
+	f := newFakeWP(t)
+	f.fallback = respond(404, "text/html", "<html><body>Not here.</body></html>")
+	f.routes["/"] = respond(200, "text/html", "<html><body>A plain page.</body></html>")
+	f.routes["/admin"] = respond(200, "text/html", `<html><title>Admin</title><form><input type="password"></form></html>`)
+	if r := runScan(t, options(f.URL(), cli.ModeMixed)); r.Kentico != nil {
+		t.Errorf("kentico = %+v", r.Kentico)
+	}
+}
+
 func TestKenticoPassiveModeOnlyReadsPages(t *testing.T) {
 	f := newFakeKentico(t, "")
 	r := runScan(t, options(f.URL(), cli.ModePassive))

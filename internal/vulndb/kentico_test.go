@@ -60,6 +60,21 @@ func TestKenticoRecords(t *testing.T) {
 	}
 }
 
+func TestWithoutLegacyKentico(t *testing.T) {
+	match := func(ranges ...Range) Match {
+		return Match{Advisory: &Advisory{Sources: []SourceRanges{{Affected: ranges}}}}
+	}
+	ms := []Match{
+		match(Range{To: "13.0.178", ToInclusive: true}),
+		match(Range{From: "12.0", To: "14.0"}),
+		match(Range{From: "13.0", To: "13.0.5"}, Range{From: "28.0", To: "30.1"}),
+		match(Range{}),
+	}
+	if got := WithoutLegacyKentico(ms); len(got) != 2 {
+		t.Errorf("%d kept, want the one about 28-30 and the one without a limit", len(got))
+	}
+}
+
 func TestKenticoRecordsAreCompleted(t *testing.T) {
 	if v := kenticoRecord(t, "CVE-2017-17736"); v.CVSS != 9.8 || v.Severity != "critical" || v.CVSSVector == "" {
 		t.Errorf("score = %v %q %q", v.CVSS, v.Severity, v.CVSSVector)
