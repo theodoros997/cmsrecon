@@ -253,6 +253,11 @@ func firstLinks(s *Scanner, links []*url.URL, n int) []string {
 			continue
 		}
 		rel := strings.TrimPrefix(u.Path, s.base.Path)
+		if s.res.Kentico != nil {
+			// Every page may start with the language: group by what follows.
+			rel = strings.TrimPrefix(u.Path, s.kenticoRoot().Path)
+			rel = rel[len(kenticoCultureRe.FindString(rel)):]
+		}
 		group, _, _ := strings.Cut(strings.Trim(rel, "/"), "/")
 		group += "?" + u.RawQuery
 		if groups[group] || u.String() == s.base.String() {
