@@ -264,7 +264,7 @@ Exit code 5 says the scan found confirmed or likely vulnerabilities, as WPScan's
 
 ## Kentico
 
-A Kentico site gets its own, smaller scan. Signals are combined as independent probabilities and must reach 60%.
+A Kentico site gets its own, smaller scan. Signals are combined as independent probabilities and must reach 60%. Kentico's own pages are requested at the root of the application, taken from the URLs of its files, not below a homepage such as `/en-US/home/`.
 
 | Check | How |
 |---|---|

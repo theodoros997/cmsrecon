@@ -77,6 +77,12 @@ var (
 	// homepage: these are read as they are, since their folder is no page.
 	kenticoEntryRe = regexp.MustCompile(`(?i)^(.*/)(?:CMSPages/logon\.aspx|Admin/CMSAdministration\.aspx|CMSInstall/install\.aspx)$`)
 
+	// The application's own files, which are always at its root.
+	kenticoRootRe = regexp.MustCompile(`(?i)^(.*?/)(?:CMS(?:Pages|Scripts|Modules|WebParts)/|_content/Kentico\.|Kentico/(?:Scripts|Content)/|Kentico\.(?:Resource|Activities|PageBuilder|FormBuilder|Components)/)`)
+
+	// The language a URL starts with: "el-GR/", "en/".
+	kenticoCultureRe = regexp.MustCompile(`^[A-Za-z]{2}(?:-[A-Za-z]{2,4})?(?:/|$)`)
+
 	passwordInputRe = regexp.MustCompile(`(?i)<input[^>]+type=["']?password`)
 	kenticoLoginRe  = regexp.MustCompile(`(?i)/CMSPages/|class=["'][^"']*\blogon-page\b`)
 
@@ -286,10 +292,34 @@ func kenticoSupport(k *Kentico, u string, now time.Time) []Finding {
 	return f
 }
 
+// kenticoRoot is where the application is installed. The scanned URL is
+// often a page below it: a homepage that redirects to "/en-US/home/". The
+// URLs of Kentico's own files in the pages tell; without any, it is the
+// root of the host.
+func (s *Scanner) kenticoRoot() *url.URL {
+	at := func(p string) *url.URL {
+		return &url.URL{Scheme: s.base.Scheme, Host: s.base.Host, Path: p}
+	}
+	if m := kenticoEntryRe.FindStringSubmatch(s.home.resp.URL.Path); m != nil {
+		return at(m[1])
+	}
+	for _, p := range s.pages() {
+		if p.resp == nil {
+			continue
+		}
+		for _, u := range s.scopedURLs(p.page) {
+			if m := kenticoRootRe.FindStringSubmatch(u.Path); m != nil && strings.EqualFold(u.Host, s.base.Host) && strings.HasPrefix(s.base.Path, m[1]) {
+				return at(m[1])
+			}
+		}
+	}
+	return at("/")
+}
+
 // kenticoPage requests a path of Kentico and returns the answer when it
 // is a real page.
 func (s *Scanner) kenticoPage(ctx context.Context, ref string) (string, *httpclient.Response) {
-	u := s.base.ResolveReference(&url.URL{Path: ref})
+	u := s.kenticoRoot().ResolveReference(&url.URL{Path: ref})
 	// The homepage may have led to this very page.
 	if h := s.home.resp; strings.EqualFold(h.URL.Path, u.Path) && h.StatusCode == http.StatusOK {
 		return u.String(), h
@@ -359,7 +389,7 @@ func (s *Scanner) checkKenticoStaging(ctx context.Context) []Finding {
 // kenticoCrawlable is crawlable for a Kentico site: its pages may end in
 // .aspx, and links with a query are not followed.
 func (s *Scanner) kenticoCrawlable(u *url.URL) bool {
-	if !s.client.InScope(u) || !strings.HasPrefix(u.Path, s.base.Path) || u.RawQuery != "" || crawlSkipKenticoRe.MatchString(u.Path) {
+	if !s.client.InScope(u) || !strings.HasPrefix(u.Path, s.kenticoRoot().Path) || u.RawQuery != "" || crawlSkipKenticoRe.MatchString(u.Path) {
 		return false
 	}
 	switch strings.ToLower(path.Ext(u.Path)) {

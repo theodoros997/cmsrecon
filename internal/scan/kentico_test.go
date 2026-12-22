@@ -164,6 +164,35 @@ func TestKenticoAdminHost(t *testing.T) {
 	}
 }
 
+// The homepage of a multilingual site redirects to a page such as
+// /el-GR/home/, while Kentico's own pages stay at the root of the
+// application.
+func TestKenticoLanguageHomepage(t *testing.T) {
+	for _, root := range []string{"/", "/portal/"} {
+		f := newFakeWP(t)
+		f.fallback = respond(404, "text/html", "<html><body>Not here.</body></html>")
+		f.routes[root] = redirect(302, root+"el-GR/home/")
+		f.routes[root+"el-GR/home/"] = respond(200, "text/html", `<html><head><link href="`+root+`CMSPages/GetResource.ashx?stylesheetname=x" rel="stylesheet"></head>
+<body><a href="`+root+`el-GR/news/">News</a><a href="`+root+`el-GR/contact/">Contact</a> The homepage.</body></html>`)
+		f.routes[root+"el-GR/news/"] = respond(200, "text/html", "<html><body>News of the lab.</body></html>")
+		f.routes[root+"el-GR/contact/"] = respond(200, "text/html", `<html><script src="/js/jquery-1.8.3.min.js"></script></html>`)
+		f.routes[root+"CMSPages/logon.aspx"] = respond(200, "text/html", kenticoLoginHTML)
+		f.routes[root+"CMSPages/Staging/SyncServer.asmx"] = respond(200, "text/html", kenticoStagingHTML)
+		r := runScan(t, options(strings.TrimSuffix(f.URL(), "/")+root, cli.ModeMixed))
+		if r.Kentico == nil {
+			t.Fatalf("%s: not detected: %+v", root, r.Stop)
+		}
+		for _, id := range []string{idKenticoLogin, idKenticoStaging} {
+			if findingByID(r, id) == nil {
+				t.Errorf("%s: no %s; requests: %v", root, id, f.requested())
+			}
+		}
+		if len(r.JSLibraries) != 1 {
+			t.Errorf("%s: the pages of the language were not all read: %v", root, f.requested())
+		}
+	}
+}
+
 func TestKenticoFoundByItsLoginPageOnly(t *testing.T) {
 	f := newFakeWP(t)
 	f.fallback = respond(404, "text/html", "<html><body>Not here.</body></html>")
