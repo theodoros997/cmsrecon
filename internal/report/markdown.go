@@ -33,6 +33,9 @@ func WriteMarkdown(w io.Writer, r *scan.Result) error {
 			if k.Verdict != "" {
 				details = append(details, k.Verdict)
 			}
+			if k.Access != "" {
+				details = append(details, md(k.Access))
+			}
 			if len(k.CVE) > 0 {
 				details = append(details, md(strings.Join(k.CVE, ", ")))
 			}
@@ -254,6 +257,9 @@ func (m *mdWriter) wordPress(r *scan.Result) {
 		for _, w := range p.Warnings {
 			m.line("- **%s**", md(w))
 		}
+		for _, b := range p.Bundled {
+			m.line("- %s", md(bundledText(b)))
+		}
 		m.vulns(p.Vulnerabilities, p.Possible, p.Version)
 		if len(p.Exploits) > 0 {
 			m.line("")
@@ -313,6 +319,9 @@ func (m *mdWriter) vulns(vs []scan.Vulnerability, possible *scan.PossibleVulns, 
 				details = append(details, "fixed in "+md(x.FixedIn))
 			case x.Unfixed:
 				details = append(details, "no fix available")
+			}
+			if access := x.Access.Text(); access != "" {
+				details = append(details, "access: "+md(access))
 			}
 			if len(x.Exploits) > 0 {
 				details = append(details, "public exploits: "+exploitCounts(x.Exploits))
