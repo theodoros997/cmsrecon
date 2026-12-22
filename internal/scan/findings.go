@@ -40,7 +40,7 @@ const (
 )
 
 var findingOrder = []string{
-	idUnfinishedInstall, idHeaders, idSecurityHeaders, idPHPEndOfLife, idRobots, idXMLRPC, idReadme,
+	idUnfinishedInstall, idKenticoInstaller, idKenticoSupport, idKenticoStaging, idKenticoLogin, idHeaders, idSecurityHeaders, idPHPEndOfLife, idRobots, idXMLRPC, idReadme,
 	idDebugLog, idDisplayedErrors, idFullPath,
 	idBackupDB, idDuplicatorLog, idMultisite, idMuPlugins, idRegistration, idUploadListing,
 	idTmmDBMigrate, idUploadSQLDump, idEmergencyScript, idWPCron, idPHPDisabled, idFantastico,

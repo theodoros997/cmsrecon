@@ -440,7 +440,7 @@ type ghRelease struct {
 var allCVEsAssetRe = regexp.MustCompile(`(?i)_all_CVEs_at_midnight.*\.zip$`)
 
 // cve downloads the latest daily CVE List release and keeps its WordPress
-// records. The release is about half a gigabyte, so it is skipped when the
+// and Kentico records. The release is about half a gigabyte, so it is skipped when the
 // stored data comes from the same release.
 func (u *updater) cve(ctx context.Context) Result {
 	start := time.Now()
@@ -467,7 +467,7 @@ func (u *updater) cve(ctx context.Context) Result {
 	if assetURL == "" {
 		return Result{Err: fmt.Errorf("release %s has no all-CVEs archive", rel.TagName)}
 	}
-	if old, err := vulndb.ReadSource(u.path(vulndb.CVEFile)); err == nil && old.Release == name {
+	if old, err := vulndb.ReadSource(u.path(vulndb.CVEFile)); err == nil && old.Release == name && old.Format == vulndb.CVEFormat {
 		return Result{Summary: fmt.Sprintf("already up to date (%s, %s vulnerabilities)", name, count(len(old.Vulnerabilities)))}
 	}
 
@@ -503,11 +503,11 @@ func (u *updater) cve(ctx context.Context) Result {
 	if len(vulns) == 0 {
 		return Result{Err: fmt.Errorf("%s has no WordPress records", name)}
 	}
-	sf := &vulndb.SourceFile{Source: vulndb.SourceCVE, UpdatedAt: time.Now().UTC(), Release: name, Vulnerabilities: vulns}
+	sf := &vulndb.SourceFile{Source: vulndb.SourceCVE, UpdatedAt: time.Now().UTC(), Release: name, Format: vulndb.CVEFormat, Vulnerabilities: vulns}
 	if err := vulndb.WriteSource(u.path(vulndb.CVEFile), sf); err != nil {
 		return Result{Err: err}
 	}
-	return Result{Summary: fmt.Sprintf("%s WordPress core, plugin and theme vulnerabilities from %s (%s)", count(len(vulns)), name, since(start))}
+	return Result{Summary: fmt.Sprintf("%s WordPress core, plugin and theme, and Kentico, vulnerabilities from %s (%s)", count(len(vulns)), name, since(start))}
 }
 
 // progressReader reports how much was read, at most a few times a second.

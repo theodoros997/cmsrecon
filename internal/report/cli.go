@@ -92,7 +92,7 @@ func requestsText(st scan.Stats) string {
 func WriteCLI(w io.Writer, r *scan.Result, o Options) error {
 	p := &printer{w: w, o: o}
 
-	p.printf("%s %s - WordPress reconnaissance for authorized security assessments\n\n", p.style(bold, r.Tool.Name), r.Tool.Version)
+	p.printf("%s %s - WordPress and Kentico reconnaissance for authorized security assessments\n\n", p.style(bold, r.Tool.Name), r.Tool.Version)
 	p.good("URL: %s", r.Target.URL)
 	if r.Target.EffectiveURL != r.Target.URL {
 		p.good("Effective URL: %s", r.Target.EffectiveURL)
@@ -105,7 +105,12 @@ func WriteCLI(w io.Writer, r *scan.Result, o Options) error {
 	if r.WebServer != nil && r.WebServer.Header != "" {
 		p.good("Web server: %s", r.WebServer.Header)
 	}
-	if wp := r.WordPress; wp != nil {
+	if k := r.Kentico; k != nil {
+		p.good("%s detected (confidence %d%%)", k.Product, k.Confidence)
+		if o.Verbose {
+			p.evidence("Found by", "", k.Evidence)
+		}
+	} else if wp := r.WordPress; wp != nil {
 		switch {
 		case wp.Detected:
 			p.good("WordPress detected")
@@ -137,17 +142,23 @@ func WriteCLI(w io.Writer, r *scan.Result, o Options) error {
 	if len(r.InterestingFindings) > 0 || completed {
 		p.findings(r.InterestingFindings)
 	}
-	if r.Version != nil {
-		p.version(r.Version, r.CoreVulnerabilities, r.CorePossible)
-	}
-	if completed || r.MainTheme != nil {
-		p.theme(r)
-	}
-	if completed || len(r.Themes) > 0 {
-		p.themes(r.Themes)
-	}
-	if completed || len(r.Plugins) > 0 {
-		p.plugins(r.Plugins)
+	if k := r.Kentico; k != nil {
+		if k.Version != nil {
+			p.version("Kentico version", k.Version, k.Vulnerabilities, k.Possible)
+		}
+	} else {
+		if r.Version != nil {
+			p.version("WordPress version", r.Version, r.CoreVulnerabilities, r.CorePossible)
+		}
+		if completed || r.MainTheme != nil {
+			p.theme(r)
+		}
+		if completed || len(r.Themes) > 0 {
+			p.themes(r.Themes)
+		}
+		if completed || len(r.Plugins) > 0 {
+			p.plugins(r.Plugins)
+		}
 	}
 	if completed || len(r.JSLibraries) > 0 {
 		p.jsLibraries(r.JSLibraries)
@@ -251,8 +262,8 @@ func (p *printer) evidence(label, indent string, ev []scan.Evidence) {
 	}
 }
 
-func (p *printer) version(v *scan.Version, vulns []scan.Vulnerability, possible *scan.PossibleVulns) {
-	p.heading("WordPress version")
+func (p *printer) version(title string, v *scan.Version, vulns []scan.Vulnerability, possible *scan.PossibleVulns) {
+	p.heading(title)
 	switch {
 	case v.Number != "" && hasStrongVulns(vulns):
 		p.bad("%s (confidence %d%%)", p.style(bold, v.Number), v.Confidence)
@@ -897,6 +908,9 @@ func withExploits(r *scan.Result) int {
 		}
 	}
 	count(r.CoreVulnerabilities)
+	if r.Kentico != nil {
+		count(r.Kentico.Vulnerabilities)
+	}
 	for t := r.MainTheme; t != nil; t = t.Parent {
 		count(t.Vulnerabilities)
 	}
@@ -918,6 +932,9 @@ func withExploits(r *scan.Result) int {
 // listedPossible reports whether the scan listed the possible
 // vulnerabilities (--possible).
 func listedPossible(r *scan.Result) bool {
+	if r.Kentico != nil && r.Kentico.Possible != nil {
+		return r.Kentico.Possible.Listed
+	}
 	if r.CorePossible != nil {
 		return r.CorePossible.Listed
 	}
@@ -980,6 +997,13 @@ func WriteBrief(w io.Writer, r *scan.Result, o Options) error {
 		r.Summary = scan.Summarize(r)
 	}
 	var found []string
+	if k := r.Kentico; k != nil {
+		name := k.Product
+		if n := k.Number(); n != "" {
+			name = "Kentico " + n
+		}
+		found = append(found, name)
+	}
 	if r.Version != nil && r.Version.Number != "" {
 		found = append(found, "WordPress "+r.Version.Number)
 	}
@@ -1001,6 +1025,8 @@ func WriteBrief(w io.Writer, r *scan.Result, o Options) error {
 	}
 	c := r.VulnerabilityCounts
 	switch {
+	case r.Kentico != nil && !r.Summary.VulnerabilitiesChecked:
+		p.bad("Vulnerabilities: %s", notCheckedText(r))
 	case !r.Summary.VulnerabilitiesChecked:
 		p.bad("Vulnerabilities not checked: there is no vulnerability data (run \"cmsrecon update\")")
 	case c.Confirmed+c.Likely > 0:
@@ -1010,6 +1036,22 @@ func WriteBrief(w io.Writer, r *scan.Result, o Options) error {
 	}
 	p.summary(r)
 	return p.err
+}
+
+// notCheckedText says why no vulnerability was matched.
+func notCheckedText(r *scan.Result) string {
+	if r.Kentico != nil {
+		return "Not checked: there is no Kentico vulnerability data. Run \"cmsrecon update\" (its cve source)"
+	}
+	return "Not checked: there is no vulnerability data. Run \"cmsrecon update\" (with a free Wordfence key for the best data)"
+}
+
+// cmsName is the CMS a report is about.
+func cmsName(r *scan.Result) string {
+	if r.Kentico != nil {
+		return "Kentico"
+	}
+	return "WordPress"
 }
 
 func (p *printer) vulnSummary(r *scan.Result) {
@@ -1025,7 +1067,7 @@ func (p *printer) vulnSummary(r *scan.Result) {
 	case c.Possible > 0:
 		p.info("%s", text)
 	case r.Summary != nil && !r.Summary.VulnerabilitiesChecked:
-		p.bad("Not checked: there is no vulnerability data. Run \"cmsrecon update\" (with a free Wordfence key for the best data)")
+		p.bad("%s", notCheckedText(r))
 	default:
 		p.good("None matched")
 	}

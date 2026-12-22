@@ -16,7 +16,7 @@ func WriteMarkdown(w io.Writer, r *scan.Result) error {
 		r.Summary = scan.Summarize(r)
 	}
 	m := &mdWriter{w: w}
-	m.line("# WordPress scan report")
+	m.line("# %s scan report", cmsName(r))
 	m.line("")
 	m.line("%s · %s · %s · %s %s", md(r.Target.EffectiveURL), r.StartedAt.Format("2006-01-02 15:04 UTC"), md(statusText(r)), md(r.Tool.Name), md(r.Tool.Version))
 
@@ -81,78 +81,19 @@ func WriteMarkdown(w io.Writer, r *scan.Result) error {
 		}
 	}
 
-	m.heading("WordPress")
-	if r.Version != nil {
-		m.line("Version: **%s**", md(versionText(r.Version)))
-		m.vulns(r.CoreVulnerabilities, r.CorePossible, r.Version)
+	if k := r.Kentico; k != nil {
+		m.heading("Kentico")
+		m.line("- Product: %s (confidence %d%%)", md(k.Product), k.Confidence)
+		m.line("- Version: **%s**", md(versionText(k.Version)))
+		if src := versionSource(k.Version); src != "" {
+			m.line("- Version from: %s", md(src))
+		}
+		if found := foundBy(k.Evidence); found != "" {
+			m.line("- Found by: %s", md(found))
+		}
+		m.vulns(k.Vulnerabilities, k.Possible, k.Version)
 	} else {
-		m.line("Version not detected.")
-	}
-
-	m.heading("Themes")
-	themes := themeList(r)
-	if len(themes) == 0 {
-		m.line("None found.")
-	}
-	for _, t := range themes {
-		m.subheading(fmt.Sprintf("%s (%s)", t.Slug, themeRole(r, t)))
-		if t.Name != "" {
-			m.line("- Name: %s", md(t.Name))
-		}
-		m.line("- Version: %s", md(versionText(t.Version)))
-		if src := versionSource(t.Version); src != "" {
-			m.line("- Version from: %s", md(src))
-		}
-		if t.StyleURL != "" {
-			m.line("- Style: %s", mdURL(t.StyleURL))
-		} else if found := foundBy(t.Evidence); found != "" {
-			m.line("- Found by: %s", md(found))
-		}
-		if t.LastUpdated != "" {
-			m.line("- Last updated: %s (on WordPress.org)", md(t.LastUpdated))
-		}
-		for _, w := range t.Warnings {
-			m.line("- **%s**", md(w))
-		}
-		m.vulns(t.Vulnerabilities, t.Possible, t.Version)
-	}
-
-	m.heading(fmt.Sprintf("Plugins (%d)", len(r.Plugins)))
-	if len(r.Plugins) == 0 {
-		m.line("None found.")
-	}
-	for _, p := range r.Plugins {
-		title := p.Slug
-		if p.Name != "" {
-			title += " (" + p.Name + ")"
-		}
-		m.subheading(title)
-		m.line("- Version: %s", md(versionText(p.Version)))
-		if src := versionSource(p.Version); src != "" {
-			m.line("- Version from: %s", md(src))
-		}
-		if found := foundBy(p.Evidence); found != "" {
-			m.line("- Found by: %s", md(found))
-		}
-		if p.LastUpdated != "" {
-			m.line("- Last updated: %s (on WordPress.org)", md(p.LastUpdated))
-		}
-		m.line("- Confidence: %d%%", p.Confidence)
-		for _, w := range p.Warnings {
-			m.line("- **%s**", md(w))
-		}
-		for _, b := range p.Bundled {
-			m.line("- %s", md(bundledText(b)))
-		}
-		m.vulns(p.Vulnerabilities, p.Possible, p.Version)
-		if len(p.Exploits) > 0 {
-			m.line("")
-			m.line("Exploits that name this plugin but no CVE (check that they apply):")
-			m.line("")
-			for _, e := range p.Exploits {
-				m.line("- %s", mdExploit(e))
-			}
-		}
+		m.wordPress(r)
 	}
 
 	m.heading(fmt.Sprintf("JavaScript libraries (%d)", len(r.JSLibraries)))
@@ -251,6 +192,84 @@ func WriteMarkdown(w io.Writer, r *scan.Result) error {
 	m.line("")
 	m.line("*Exploit links point to public code that cmsrecon never downloads or runs; review any code before running it, and only against systems you are authorized to test.*")
 	return m.err
+}
+
+// wordPress writes the sections only a WordPress report has: the core
+// version, the themes and the plugins.
+func (m *mdWriter) wordPress(r *scan.Result) {
+	m.heading("WordPress")
+	if r.Version != nil {
+		m.line("Version: **%s**", md(versionText(r.Version)))
+		m.vulns(r.CoreVulnerabilities, r.CorePossible, r.Version)
+	} else {
+		m.line("Version not detected.")
+	}
+
+	m.heading("Themes")
+	themes := themeList(r)
+	if len(themes) == 0 {
+		m.line("None found.")
+	}
+	for _, t := range themes {
+		m.subheading(fmt.Sprintf("%s (%s)", t.Slug, themeRole(r, t)))
+		if t.Name != "" {
+			m.line("- Name: %s", md(t.Name))
+		}
+		m.line("- Version: %s", md(versionText(t.Version)))
+		if src := versionSource(t.Version); src != "" {
+			m.line("- Version from: %s", md(src))
+		}
+		if t.StyleURL != "" {
+			m.line("- Style: %s", mdURL(t.StyleURL))
+		} else if found := foundBy(t.Evidence); found != "" {
+			m.line("- Found by: %s", md(found))
+		}
+		if t.LastUpdated != "" {
+			m.line("- Last updated: %s (on WordPress.org)", md(t.LastUpdated))
+		}
+		for _, w := range t.Warnings {
+			m.line("- **%s**", md(w))
+		}
+		m.vulns(t.Vulnerabilities, t.Possible, t.Version)
+	}
+
+	m.heading(fmt.Sprintf("Plugins (%d)", len(r.Plugins)))
+	if len(r.Plugins) == 0 {
+		m.line("None found.")
+	}
+	for _, p := range r.Plugins {
+		title := p.Slug
+		if p.Name != "" {
+			title += " (" + p.Name + ")"
+		}
+		m.subheading(title)
+		m.line("- Version: %s", md(versionText(p.Version)))
+		if src := versionSource(p.Version); src != "" {
+			m.line("- Version from: %s", md(src))
+		}
+		if found := foundBy(p.Evidence); found != "" {
+			m.line("- Found by: %s", md(found))
+		}
+		if p.LastUpdated != "" {
+			m.line("- Last updated: %s (on WordPress.org)", md(p.LastUpdated))
+		}
+		m.line("- Confidence: %d%%", p.Confidence)
+		for _, w := range p.Warnings {
+			m.line("- **%s**", md(w))
+		}
+		for _, b := range p.Bundled {
+			m.line("- %s", md(bundledText(b)))
+		}
+		m.vulns(p.Vulnerabilities, p.Possible, p.Version)
+		if len(p.Exploits) > 0 {
+			m.line("")
+			m.line("Exploits that name this plugin but no CVE (check that they apply):")
+			m.line("")
+			for _, e := range p.Exploits {
+				m.line("- %s", mdExploit(e))
+			}
+		}
+	}
 }
 
 type mdWriter struct {

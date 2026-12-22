@@ -39,6 +39,9 @@ type Risk struct {
 // rebuilds the summary of a saved report that has none.
 func Summarize(r *Result) *Summary {
 	sum := &Summary{VulnerabilitiesChecked: r.VulnerabilityData != nil && len(r.VulnerabilityData.Sources) > 0 && hasVulnSource(r.VulnerabilityData)}
+	if r.Kentico != nil {
+		sum.VulnerabilitiesChecked = r.Kentico.VulnerabilitiesChecked
+	}
 	var risks []Risk
 	for _, f := range r.InterestingFindings {
 		if f.Severity == SeverityCritical || f.Severity == SeverityHigh || f.Severity == SeverityMedium {
@@ -53,6 +56,9 @@ func Summarize(r *Result) *Summary {
 			risks = append(risks, Risk{Severity: v.Severity, Kind: "vulnerability", Title: v.Title, Component: component,
 				Verdict: v.Verdict, Access: v.Access.Short(), CVE: v.CVE, Exploit: len(v.Exploits) > 0, reach: v.Access.Rank()})
 		}
+	}
+	if k := r.Kentico; k != nil {
+		vulns(strings.TrimSpace("Kentico "+k.Number()), k.Vulnerabilities)
 	}
 	if r.Version != nil {
 		vulns("WordPress "+r.Version.Number, r.CoreVulnerabilities)

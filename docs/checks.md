@@ -50,6 +50,7 @@ Bodies are compared after removing the requested name from both of them (404 pag
 | Reachability | Stop on connection failure, 401 (suggest `--http-auth`), 407, and 403 unless `--force` | v1 **built** |
 | Redirects | Follow a homepage redirect whose destination host is in scope: the target host (any path, port or scheme, so http↔https too) or a `--scope` domain (`*.example.com` for subdomains), as WPScan does. A redirect to any other host stops the scan with a hint to use `--follow-redirect` or `--scope <host>`; with `--follow-redirect` it is followed and the host joins the scope. Loops and chains over 10 stop. Each redirect is reported with why it was or was not followed | v1 **built** |
 | WordPress detection | In-scope `wp-content` / `wp-includes` URLs in the homepage or 404 page, meta generator, `/wp-json/` `Link` header, `X-Pingback` header. Outside passive mode, `/wp-login.php` with the login form as a fallback. Stop unless `--force` | v1 **built** |
+| Kentico detection | Only when the homepage and the 404 page show no WordPress. See [Kentico](#kentico) | v1 **built** |
 | Hosted on WordPress.com | A `*.wordpress.com` host, the `WordPress.com` meta generator, or, when the site serves no wp-content of its own, assets from `s<N>.wp.com` / `*.files.wordpress.com` (Jetpack sites load from wp.com too but have their own wp-content). Stop, even with `--force`: the platform, not the client, runs the infrastructure | v1 **built** |
 | Unfinished install | Homepage redirects to `/wp-admin/install.php` (installer) or `/wp-admin/setup-config.php` (no `wp-config.php`): critical finding `unfinished-install`, and the scan stops | v1 **built** |
 | Web server | `Server` header selects Apache, Nginx (also OpenResty, Tengine) or IIS directory-listing signatures; any other value tries all of them | v1 **built** |
@@ -204,7 +205,7 @@ With an administrator's Application Password, cmsrecon reads `/wp/v2/plugins` (W
 | Source | Use | Release |
 |---|---|---|
 | Wordfence Intelligence v3 feed | Primary database: the full JSON feed, downloaded with a free API key and read record by record. Informational records are skipped | v1 **built** |
-| CVE List V5 | Cross-check, and the only source without a Wordfence key. The daily release archive is read record by record and only WordPress records are kept. The slug comes from the record's package name (Patchstack), then from wordpress.org, Trac, SVN, Patchstack, WPScan and Wordfence reference URLs, then from MITRE's "the `<slug>` (aka …) plugin" wording, then from the product name; version ranges from the `affected` entries, including GitHub's `< 5.8.3` expressions and WPScan's repeated bounds, and from the description ("before 5.3.2", "up to, and including, 1.2", "5.6.1 and lower") when there are none | v1 **built** |
+| CVE List V5 | Cross-check, and the only source without a Wordfence key. The daily release archive is read record by record and only WordPress and Kentico records are kept. The slug comes from the record's package name (Patchstack), then from wordpress.org, Trac, SVN, Patchstack, WPScan and Wordfence reference URLs, then from MITRE's "the `<slug>` (aka …) plugin" wording, then from the product name; version ranges from the `affected` entries, including GitHub's `< 5.8.3` expressions and WPScan's repeated bounds, and from the description ("before 5.3.2", "up to, and including, 1.2", "5.6.1 and lower") when there are none | v1 **built** |
 | WordPress.org API | The latest WordPress release, the 2,000 most installed plugins and 500 most popular themes with their latest versions, and every plugin and theme slug from SVN | v1 **built** |
 | retire.js repository | Vulnerable JavaScript libraries | v1 **built** |
 
@@ -260,6 +261,22 @@ Versions outside every source's range are not reported. Each match shows the aff
 Exit code 5 says the scan found confirmed or likely vulnerabilities, as WPScan's does; see the [README](../README.md#exit-codes).
 
 `--max-scan-duration` (a duration such as `10m`, or seconds as in WPScan) stops the scan when the time is up: the requests in flight are cancelled, what was found is still matched against the vulnerability data and reported, the status is `timed_out` and the exit code is 4.
+
+## Kentico
+
+A Kentico site gets its own, smaller scan. Signals are combined as independent probabilities and must reach 60%.
+
+| Check | How |
+|---|---|
+| Detection | Cookies (`CMSPreferredCulture`, `CMSCsrfCookie`, `CMSCurrentTheme`, `CMSCookieLevel`), URLs in the pages (`/CMSPages/GetResource.ashx` and other system pages, `/Kentico/Scripts/`, `/_content/Kentico.…`, `/Kentico.Resource/`, `/getmedia/<GUID>/`; `/getattachment/` alone is not enough), the `__CMSCsrfToken` field, the meta generator, and a homepage that redirects to Kentico's login or installer. Outside passive mode, `/CMSPages/logon.aspx` as a fallback |
+| Version | The meta generator's build, 90%; 60% when it ends in `.0` (it may leave the hotfix out) or is older than version 8 (the build is not the hotfix) |
+| `kentico-support` | medium: a release that is no longer supported; low: Xperience 13 until its support ends on 2026-12-31. Without a version, it is enough that a page or file only Xperience 13 and earlier have was seen |
+| `kentico-login` | low: `GET /CMSPages/logon.aspx` with a password field |
+| `kentico-installer` | high: `GET /CMSInstall/install.aspx` showing the database setup |
+| `kentico-staging` | low: `GET /CMSPages/Staging/SyncServer.asmx` answers. That does not show that the service is on, and the authentication bypasses are not tested: that would be exploiting it |
+| Shared with WordPress | Response and security headers, `robots.txt`, JavaScript libraries (from the homepage and the pages it links to, `.aspx` included) |
+
+Vulnerabilities come from the CVE List: records whose vendor or product is Kentico or, for older records that name no product, whose description is about Kentico. Those give a range per branch in words ("9.0 before 9.0.51 and 10.0 before 10.0.48"), which is read from the description. With an unknown version every match is **possible**. A range without a lower bound that ends on a newer major version than the detected one is at most **likely**. Older records have no CVSS score in the CVE List, so NVD's is built in, and the title says when Kentico disputes the vulnerability.
 
 ## Compared with WPScan
 

@@ -98,8 +98,9 @@ never contacts these sources; run update again to refresh them.
 Sources (all by default):
   wordfence   Wordfence Intelligence feed: WordPress core, plugin and theme
               vulnerabilities. Needs a free API key from a Wordfence account
-  cve         CVE List: a cross-check of the version ranges, and the only
-              vulnerability source without a Wordfence key. Downloads the
+  cve         CVE List: a cross-check of the version ranges, the only
+              vulnerability source without a Wordfence key, and the one for
+              Kentico. Downloads the
               daily release (about 500 MB), skipped when it has not changed
   wporg       WordPress.org: popular plugins and themes with their latest
               versions, and every plugin and theme slug (for -e ap, at)

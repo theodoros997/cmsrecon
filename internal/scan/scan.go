@@ -1,4 +1,4 @@
-// Package scan runs the WordPress checks described in docs/checks.md against
+// Package scan runs the WordPress and Kentico checks described in docs/checks.md against
 // one target and collects the results.
 package scan
 
@@ -144,7 +144,11 @@ func (s *Scanner) Run(ctx context.Context, notices []string) *Result {
 	st.Start(stepPreflight)
 	if s.preflight(ctx) {
 		st.Done(stepPreflight, s.preflightSummary())
-		s.runChecks(ctx)
+		if s.res.Kentico != nil {
+			s.runKenticoChecks(ctx)
+		} else {
+			s.runChecks(ctx)
+		}
 		s.res.Status = StatusCompleted
 	} else if s.res.Stop != nil {
 		st.Fail(stepPreflight, s.res.Stop.Message)

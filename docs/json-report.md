@@ -19,6 +19,7 @@ Lists are always arrays (`[]` when empty), never `null`. Objects documented as "
 | `stop` | [Stop](#stop) or null | Why the scan stopped early |
 | `web_server` | object or null | `header`: the homepage's `Server` header (empty when absent); `family`: `apache`, `nginx`, `iis` or `unknown` |
 | `wordpress` | object or null | `detected` (boolean; `false` only when `--force` scanned anyway), `content_url` (the wp-content directory, omitted when it was not seen), `evidence` ([Evidence](#evidence) list) |
+| `kentico` | [Kentico](#kentico) | Set when the site runs Kentico; omitted otherwise. `wordpress`, `version` and `main_theme` are then null, and the core, theme, plugin and user lists empty |
 | `interesting_findings` | [Finding](#finding) list | In the order of the table below |
 | `version` | [Version](#version) or null | WordPress core version; null when the scan stopped first. `latest` and `outdated` are set when the WordPress.org data is downloaded |
 | `core_vulnerabilities` | [Vulnerability](#vulnerability) list | Core vulnerabilities that apply to `version`; empty when the version is unknown. Without `--possible`, only `confirmed` and `likely` ones |
@@ -63,7 +64,7 @@ Lists are always arrays (`[]` when empty), never `null`. Objects documented as "
 | `proxy_auth_required` | HTTP 407 from the proxy |
 | `forbidden` | HTTP 403 on the homepage without `--force` |
 | `redirect` | The homepage redirects to an out-of-scope host without `--follow-redirect`, or keeps redirecting (a loop or more than 10 redirects) |
-| `not_wordpress` | No WordPress signal, without `--force` |
+| `not_wordpress` | No WordPress or Kentico signal, without `--force` |
 | `wordpress_com` | The site is hosted on WordPress.com |
 | `unfinished_install` | The homepage redirects to the installer; the `unfinished-install` finding has the details |
 
@@ -78,6 +79,19 @@ One signal behind a finding, version or theme.
 | `url` | string | The page or file the signal came from; omitted when not applicable |
 | `value` | string | What the signal said, e.g. a version number or header value; omitted when empty |
 | `confidence` | integer | 0-100 |
+
+## Kentico
+
+| Field | Type | Description |
+|---|---|---|
+| `product` | string | As closely as the evidence allows, e.g. `Kentico Xperience 13`, `Kentico (Xperience 13 or earlier)` or `Kentico` |
+| `legacy` | boolean | It has pages or files that only Xperience 13 and earlier have |
+| `confidence` | integer | 0-100 |
+| `version` | [Version](#version) | `number` is empty when unknown, which is usual |
+| `evidence` | [Evidence](#evidence) list | How it was detected, strongest first |
+| `vulnerabilities_checked` | boolean | `false` when the data has no Kentico vulnerabilities to match |
+| `vulnerabilities` | [Vulnerability](#vulnerability) list | Without `--possible`, only `confirmed` and `likely` ones |
+| `possible_vulnerabilities` | [PossibleVulns](#possiblevulns) | A summary of the possible ones; omitted when there are none |
 
 ## Finding
 
@@ -96,6 +110,9 @@ One signal behind a finding, version or theme.
 | ID | Severity | `data` keys |
 |---|---|---|
 | `unfinished-install` | critical | |
+| `kentico-installer` | high | |
+| `kentico-support` | medium; low until the support of Xperience 13 ends | |
+| `kentico-staging`, `kentico-login` | low | |
 | `headers` | info | |
 | `robots-txt` | info | |
 | `xmlrpc` | info; low when `pingback.ping` or `system.multicall` is exposed | `methods` (integer), `pingback_ping`, `system_multicall` (booleans); present only when `system.listMethods` returned a method list |

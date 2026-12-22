@@ -1,6 +1,6 @@
 # cmsrecon
 
-WordPress reconnaissance for authorized security assessments. cmsrecon finds the WordPress version, the theme, the plugins, the JavaScript libraries, the users and the files a site should not expose, then matches everything against offline vulnerability data, with links to public exploits. It runs the same kind of checks as WPScan, without a paid API.
+WordPress reconnaissance for authorized security assessments, with basic support for [Kentico](#kentico-sites). On WordPress, cmsrecon finds the WordPress version, the theme, the plugins, the JavaScript libraries, the users and the files a site should not expose, then matches everything against offline vulnerability data, with links to public exploits. It runs the same kind of checks as WPScan, without a paid API.
 
 cmsrecon is reconnaissance only: it never guesses passwords, never submits a login form and never exploits anything. **Only scan sites you are authorized to test.**
 
@@ -25,6 +25,7 @@ Report written to report.html
 - [Quick start](#quick-start)
 - [Choosing a scan](#choosing-a-scan)
 - [Common tasks](#common-tasks)
+- [Kentico sites](#kentico-sites)
 - [Reading the report](#reading-the-report)
 - [Reports and output](#reports-and-output)
 - [Configuration](#configuration)
@@ -145,6 +146,19 @@ cmsrecon update -h
 
 **WPScan users:** `--url`, `--max-threads`, `--request-timeout`, `--disable-tls-checks`, `--rua`, `--cookie-string`, `--headers`, `--stealthy`, `--plugins-detection` and `--detection-mode` work as in WPScan, and `--throttle 500` and `--timeout 30` take WPScan's units (milliseconds, seconds). Options cmsrecon deliberately lacks, such as `--passwords`, give an error that says why.
 
+## Kentico sites
+
+cmsrecon recognizes Kentico (Kentico CMS, Kentico Xperience and Xperience by Kentico) by itself and runs a smaller scan, with the same command:
+
+- **The product and its support status.** Support for Xperience 13 ends on 2026-12-31; earlier releases are not supported any more. This is reported even when the exact version is unknown, if the site has pages that only Xperience 13 and earlier have.
+- **Exposed pages:** the administration login, the installer and the staging service endpoint. They are only opened: cmsrecon does not test the staging service's authentication bypasses, and says which Nuclei templates do.
+- **JavaScript libraries** with known vulnerabilities, and the response headers.
+- **Vulnerabilities** from the CVE List, with their public exploits. Data downloaded before cmsrecon knew Kentico has none: run `cmsrecon update` once.
+
+Most Kentico sites do not show their version (only a generator tag, mostly on free licences, does). Their vulnerabilities are then *possible*: counted, and listed with `--possible`. Ask the site's owner for the version, or look at it in the administration. The CVE List and the researchers' write-up disagree on the hotfixes that fixed CVE-2025-2746 and CVE-2025-2747; treat anything before 13.0.178 as affected by one of them.
+
+The administration of Xperience 13 often runs on another host than the site: scan both. Kentico has no public catalogue of plugins, so `-e` and the plugin, theme and user options do nothing on a Kentico site, and the estimate of `--dry-run` is for a WordPress one.
+
 ## Reading the report
 
 While a scan runs, a status line on stderr shows each step as it finishes (`--no-progress` turns it off). The report then lists the interesting findings, the WordPress version, the themes, the plugins, the libraries and the users, and ends with a **Summary** of what matters most.
@@ -243,7 +257,7 @@ The vulnerability data lives in `--data-dir` (default `<user cache dir>/cmsrecon
 
 ## What it checks
 
-- **Pre-flight:** reachability, redirects, WordPress detection, unfinished installs, firewall block pages. Connection failures are explained (DNS, refused, TLS certificate, timeout).
+- **Pre-flight:** reachability, redirects, WordPress and [Kentico](#kentico-sites) detection, unfinished installs, firewall block pages. Connection failures are explained (DNS, refused, TLS certificate, timeout).
 - **Interesting findings:** response headers, missing security headers, end-of-life PHP, PHP errors shown to visitors, XML-RPC, `readme.html`, `robots.txt`, open registration, multisite, directory listings, debug and PHP error logs, exposed `.git` and `.env`, `phpinfo()`, the database repair page, and the leftovers of tools and migrations; more with `--aggressive`.
 - **Exposed backups:** `wp-config.php` copies, database exports and backup plugin folders.
 - **WordPress version:** feeds, meta tags, core asset versions, the emoji settings, `readme.html`, `wp-links-opml.php`, the install page and the hashes of core files against WordPress.org's checksums of every release since 3.0.
@@ -261,14 +275,14 @@ The vulnerability data lives in `--data-dir` (default `<user cache dir>/cmsrecon
 | Source | Needs | Used for |
 |---|---|---|
 | [Wordfence Intelligence](https://www.wordfence.com/help/wordfence-intelligence/v3-accessing-and-consuming-the-vulnerability-data-feed/) | A free API key (`WORDFENCE_API_KEY` or `--wordfence-key`) | The primary vulnerability data |
-| [CVE List V5](https://github.com/CVEProject/cvelistV5) | Nothing | A cross-check, and the only source without a Wordfence key |
+| [CVE List V5](https://github.com/CVEProject/cvelistV5) | Nothing | A cross-check, the only source without a Wordfence key, and the one for Kentico |
 | [WordPress.org API](https://codex.wordpress.org/WordPress.org_API) | Nothing | Latest versions, popular slugs, every slug for `-e ap`/`at`, core checksums |
 | [retire.js](https://github.com/RetireJS/retire.js) | Nothing | Vulnerable JavaScript libraries |
 | [Exploit-DB](https://gitlab.com/exploit-database/exploitdb), [Metasploit](https://github.com/rapid7/metasploit-framework), [Nuclei templates](https://github.com/projectdiscovery/nuclei-templates), [PoC-in-GitHub](https://github.com/nomi-sec/PoC-in-GitHub) | Nothing | Public exploits by CVE |
 
 Without a Wordfence key, expect fewer matches: CVE records name the affected plugin less reliably. Data from each source remains subject to its provider's terms.
 
-**Disk and bandwidth.** The data directory holds 10 to 25 MB. The first full update downloads about 600 MB, most of it the CVE List, and needs about 1 GB free while it is read; later updates only fetch what changed. With a Wordfence key, you can skip the CVE List: `cmsrecon update --sources wordfence,wporg,retirejs,exploits,corehashes`. Deleting the data directory is safe.
+**Disk and bandwidth.** The data directory holds 10 to 25 MB. The first full update downloads about 600 MB, most of it the CVE List, and needs about 1 GB free while it is read; later updates only fetch what changed. With a Wordfence key, you can skip the CVE List (unless you scan Kentico sites): `cmsrecon update --sources wordfence,wporg,retirejs,exploits,corehashes`. Deleting the data directory is safe.
 
 ## What leaves your machine
 
@@ -283,7 +297,7 @@ Without a Wordfence key, expect fewer matches: CVE records name the affected plu
 | 0 | The scan completed |
 | 1 | cmsrecon failed, e.g. the report could not be written |
 | 2 | Invalid command line |
-| 3 | A pre-flight check stopped the scan (unreachable, authentication required, 403, out-of-scope redirect, not WordPress, WordPress.com, unfinished install); the report says why |
+| 3 | A pre-flight check stopped the scan (unreachable, authentication required, 403, out-of-scope redirect, neither WordPress nor Kentico, WordPress.com, unfinished install); the report says why |
 | 4 | `--max-scan-duration` was reached; the partial report is written |
 | 5 | The scan completed and found confirmed or likely vulnerabilities, as WPScan's exit code 5 |
 | 6 | The target kept failing or refusing requests, even after slowing down and pausing; the partial report is written |
@@ -299,7 +313,7 @@ Without a Wordfence key, expect fewer matches: CVE records name the affected plu
 
 ## Roadmap
 
-**v1** (done): discovery-first plugin and theme detection, core, plugin and theme versions with evidence, interesting findings and exposed backups, users, JavaScript libraries, TimThumb and media, offline vulnerability matching with verdicts and required access, public exploit links, CLI, JSON, HTML and Markdown reports, a config file, WPScan option names, quiet-first scan order with adaptive pacing, and `--aggressive`.
+**v1** (done): discovery-first plugin and theme detection, core, plugin and theme versions with evidence, interesting findings and exposed backups, users, JavaScript libraries, TimThumb and media, offline vulnerability matching with verdicts and required access, public exploit links, CLI, JSON, HTML and Markdown reports, a config file, WPScan option names, quiet-first scan order with adaptive pacing, `--aggressive`, and basic Kentico support.
 
 **v1.1:** theme versions from file hashes, detection of plugins closed on WordPress.org, SARIF reports.
 

@@ -29,6 +29,9 @@ func (s *Scanner) matchVulnerabilities() {
 		themes = append(themes, t)
 	}
 	possible := r.CorePossible.count()
+	if r.Kentico != nil {
+		possible += r.Kentico.Possible.count()
+	}
 	for _, t := range themes {
 		t.Vulnerabilities, t.Possible = s.splitPossible(db.Match(vulndb.KindTheme, t.Slug, detected(t.Version)))
 		possible += t.Possible.count()
@@ -86,6 +89,9 @@ func (s *Scanner) matchVulnerabilities() {
 		}
 	}
 	count(r.CoreVulnerabilities)
+	if r.Kentico != nil {
+		count(r.Kentico.Vulnerabilities)
+	}
 	for _, t := range themes {
 		count(t.Vulnerabilities)
 	}
