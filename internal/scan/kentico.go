@@ -235,8 +235,8 @@ func (s *Scanner) kenticoWebForms(pages []labelledPage) []Evidence {
 			if p.page == nil || p.resp == nil || p.resp.StatusCode != http.StatusOK || crawlSkipKenticoRe.MatchString(p.resp.URL.Path) || kenticoLogonPageRe.Match(p.resp.Body) {
 				continue
 			}
-			if sig.re.Match(p.resp.Body) {
-				ev = append(ev, Evidence{Method: sig.method, Mode: p.mode, URL: p.resp.URL.String(), Confidence: sig.confidence})
+			if loc := sig.re.FindIndex(p.resp.Body); loc != nil {
+				ev = append(ev, Evidence{Method: sig.method, Mode: p.mode, URL: p.resp.URL.String(), Value: matchedText(p.resp.Body, loc), Confidence: sig.confidence})
 				own = own || sig.own
 				break
 			}
@@ -247,6 +247,25 @@ func (s *Scanner) kenticoWebForms(pages []labelledPage) []Evidence {
 	}
 	sortEvidence(ev)
 	return ev
+}
+
+// matchedText is what a signal matched in a page, with the rest of the
+// attribute or URL it is in, so that a reader can search the page for it.
+func matchedText(body []byte, loc []int) string {
+	const around = 100
+	edge := func(r rune) bool { return strings.ContainsRune("\"'<>() \t\r\n", r) }
+	from, to := loc[0], loc[1]
+	before := body[max(0, from-around):from]
+	from -= len(before) - 1 - bytes.LastIndexFunc(before, edge)
+	after := body[to:min(len(body), to+around)]
+	if i := bytes.IndexFunc(after, edge); i >= 0 {
+		after = after[:i]
+	}
+	to += len(after)
+	if q := body[loc[1]-1]; to < len(body) && q != '"' && q != '\'' && bytes.ContainsAny(body[loc[0]:loc[1]], "\"'") {
+		to++ // the closing quote of name="value"
+	}
+	return strings.ToValidUTF8(string(body[from:to]), "")
 }
 
 // runKenticoChecks is the Kentico counterpart of runChecks.
@@ -353,6 +372,10 @@ func kenticoSupport(k *Kentico, u string, now time.Time) []Finding {
 		entry = "It is Xperience 13, supported until that date, or an earlier release, which is not supported any more."
 	}
 	f := finding(idKenticoSupport, title, sev, u, ev, entry)
+	if m == 0 && len(k.WebForms) > 0 {
+		f[0].Evidence = k.WebForms
+		f[0].Confidence = combine(k.WebForms)
+	}
 	f[0].References = []string{"https://docs.kentico.com/13/installation/system-requirements"}
 	return f
 }

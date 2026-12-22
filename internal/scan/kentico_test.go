@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -150,8 +151,30 @@ func TestKenticoPortalEngine(t *testing.T) {
 		if k.Product != product || k.Possible == nil || k.Possible.Count != possible || (len(k.WebForms) > 0) != c.want {
 			t.Errorf("%s: product %q, possible %+v, web forms %+v", name, k.Product, k.Possible, k.WebForms)
 		}
+		if c.want && name == "control IDs" && k.WebForms[0].Value != `id="p_lt_ctl00_menu"` {
+			t.Errorf("%s: evidence = %+v", name, k.WebForms)
+		}
+		if s := findingByID(r, idKenticoSupport); c.want && s != nil && !slices.Equal(s.Evidence, k.WebForms) {
+			t.Errorf("%s: the support finding does not say why: %+v", name, s.Evidence)
+		}
 		if s := findingByID(r, idKenticoSupport); s == nil || severity != "" && s.Severity != severity {
 			t.Errorf("%s: support = %+v", name, s)
+		}
+	}
+}
+
+func TestMatchedText(t *testing.T) {
+	re := regexp.MustCompile(`/CMSTemplates/|name="__VIEWSTATE"|id="p_lt_`)
+	for body, want := range map[string]string{
+		`<link href="/CMSTemplates/Lab/a.css" rel="x">`:   "/CMSTemplates/Lab/a.css",
+		`<a style="background:url(/CMSTemplates/a.png)">`: "/CMSTemplates/a.png",
+		`<input name="__VIEWSTATE" value="secret">`:       `name="__VIEWSTATE"`,
+		`<div id="p_lt_zone">`:                            `id="p_lt_zone"`,
+		`/CMSTemplates/`:                                  "/CMSTemplates/",
+		`<div id="p_lt_`:                                  `id="p_lt_`,
+	} {
+		if got := matchedText([]byte(body), re.FindStringIndex(body)); got != want {
+			t.Errorf("%s: %q, want %q", body, got, want)
 		}
 	}
 }

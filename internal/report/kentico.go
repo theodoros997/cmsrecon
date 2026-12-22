@@ -40,6 +40,10 @@ func pageText(p scan.KenticoPage) string {
 		}
 	case scan.PageBlocked:
 		s += ": it may exist, but not for this address"
+	case scan.PageNotFound:
+		if p.Status >= 300 && p.Status < 400 {
+			s += ": redirected like an address that does not exist"
+		}
 	case scan.PageUnclear:
 		s += ": it answers, but not as this page usually does"
 	}
@@ -48,6 +52,25 @@ func pageText(p scan.KenticoPage) string {
 	}
 	return s
 }
+
+// evidenceText is one sign of something, for a list of them.
+func evidenceText(e scan.Evidence) string {
+	s := e.Method
+	if e.Value != "" && e.Value != e.URL {
+		s += ": " + e.Value
+	}
+	if e.URL != "" {
+		s += ", at " + e.URL
+	}
+	return fmt.Sprintf("%s (%d%%)", s, e.Confidence)
+}
+
+// webFormsTitle and webFormsText introduce what shows that a site cannot
+// run Xperience 13.
+const (
+	webFormsTitle = "Why Kentico 12 or earlier"
+	webFormsText  = "The pages are built with the Portal Engine or ASPX templates. Xperience 13 removed both for websites, so the site cannot run release 13 or later. This does not say which release it is. What shows it:"
+)
 
 // noPagesText says why none of Kentico's pages was looked for.
 const noPagesText = "Not checked: passive mode requests no page that the site does not show"

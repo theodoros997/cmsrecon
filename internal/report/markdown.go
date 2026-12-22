@@ -83,6 +83,12 @@ func WriteMarkdown(w io.Writer, r *scan.Result) error {
 		for _, e := range f.Entries {
 			m.line("  - %s", md(e))
 		}
+		if len(f.Evidence) > 0 {
+			m.line("  - How it was found (confidence %d%%):", f.Confidence)
+			for _, e := range f.Evidence {
+				m.line("    - %s", md(evidenceText(e)))
+			}
+		}
 	}
 
 	if k := r.Kentico; k != nil {
@@ -92,8 +98,17 @@ func WriteMarkdown(w io.Writer, r *scan.Result) error {
 		if src := versionSource(k.Version); src != "" {
 			m.line("- Version from: %s", md(src))
 		}
-		if found := foundBy(k.Evidence); found != "" {
-			m.line("- Found by: %s", md(found))
+		if len(k.Evidence) > 0 {
+			m.line("- How Kentico was found:")
+			for _, e := range k.Evidence {
+				m.line("  - %s", md(evidenceText(e)))
+			}
+		}
+		if len(k.WebForms) > 0 {
+			m.line("- %s: %s", webFormsTitle, webFormsText)
+			for _, e := range k.WebForms {
+				m.line("  - %s", md(evidenceText(e)))
+			}
 		}
 		if len(k.Pages) > 0 {
 			m.line("")
