@@ -29,32 +29,35 @@ var htmlFuncs = template.FuncMap{
 		}
 		return s
 	},
-	"version":     versionText,
-	"exploits":    exploitCounts,
-	"exploitRow":  exploitLine,
-	"possible":    possibleText,
-	"foundBy":     foundBy,
-	"bundled":     bundledText,
-	"access":      func(a *scan.Access) string { return a.Text() },
-	"versionFrom": versionSource,
-	"themes":      themeList,
-	"role":        themeRole,
-	"bytes":       formatBytes,
-	"seconds":     formatSeconds,
-	"counts":      countsText,
-	"status":      statusText,
-	"first":       func(n int, ms []*scan.Media) []*scan.Media { return ms[:min(n, len(ms))] },
-	"minus":       func(a, b int) int { return a - b },
-	"kind":        scan.MediaKind,
-	"sources":     sourcesText,
-	"cms":         cmsName,
-	"note":        possibleNote,
-	"page":        pageText,
-	"noPages":     func() string { return noPagesText },
-	"groups":      vulnGroups,
-	"groupsText":  func() string { return groupsText },
-	"affects":     affectsText,
-	"fixed":       fixedText,
+	"version":       versionText,
+	"exploits":      exploitCounts,
+	"exploitRow":    exploitLine,
+	"possible":      possibleText,
+	"foundBy":       foundBy,
+	"evidence":      evidenceText,
+	"webFormsTitle": func() string { return webFormsTitle },
+	"webFormsText":  func() string { return webFormsText },
+	"bundled":       bundledText,
+	"access":        func(a *scan.Access) string { return a.Text() },
+	"versionFrom":   versionSource,
+	"themes":        themeList,
+	"role":          themeRole,
+	"bytes":         formatBytes,
+	"seconds":       formatSeconds,
+	"counts":        countsText,
+	"status":        statusText,
+	"first":         func(n int, ms []*scan.Media) []*scan.Media { return ms[:min(n, len(ms))] },
+	"minus":         func(a, b int) int { return a - b },
+	"kind":          scan.MediaKind,
+	"sources":       sourcesText,
+	"cms":           cmsName,
+	"note":          possibleNote,
+	"page":          pageText,
+	"noPages":       func() string { return noPagesText },
+	"groups":        vulnGroups,
+	"groupsText":    func() string { return groupsText },
+	"affects":       affectsText,
+	"fixed":         fixedText,
 }
 
 // statusText says how the scan ended, for the reports.
@@ -163,11 +166,11 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 {{if .InterestingFindings}}<table>
 <tr><th>Severity</th><th>Finding</th><th>Details</th></tr>
 {{range .InterestingFindings}}<tr><td><span class="badge {{sev .Severity}}">{{sev .Severity}}</span></td><td>{{.Title}}{{if .URL}}<br><span class="muted">{{.URL}}</span>{{end}}</td>
-<td>{{if .Entries}}<ul>{{range .Entries}}<li>{{.}}</li>{{end}}</ul>{{end}}</td></tr>
+<td>{{if .Entries}}<ul>{{range .Entries}}<li>{{.}}</li>{{end}}</ul>{{end}}{{if .Evidence}}<div class="muted">How it was found (confidence {{.Confidence}}%):</div><ul class="muted">{{range .Evidence}}<li>{{evidence .}}</li>{{end}}</ul>{{end}}</td></tr>
 {{end}}</table>{{else}}<p class="muted">None.</p>{{end}}
 
 {{$r := .}}{{with .Kentico}}<h2>Kentico</h2>
-<table><tr><th>Product</th><td>{{.Product}} (confidence {{.Confidence}}%)</td></tr><tr><th>Version</th><td>{{version .Version}}</td></tr>{{with versionFrom .Version}}<tr><th>Version from</th><td>{{.}}</td></tr>{{end}}{{with foundBy .Evidence}}<tr><th>Found by</th><td>{{.}}</td></tr>{{end}}</table>
+<table><tr><th>Product</th><td>{{.Product}} (confidence {{.Confidence}}%)</td></tr><tr><th>Version</th><td>{{version .Version}}</td></tr>{{with versionFrom .Version}}<tr><th>Version from</th><td>{{.}}</td></tr>{{end}}{{if .Evidence}}<tr><th>How Kentico was found</th><td><ul>{{range .Evidence}}<li>{{evidence .}}</li>{{end}}</ul></td></tr>{{end}}{{if .WebForms}}<tr><th>{{webFormsTitle}}</th><td>{{webFormsText}}<ul>{{range .WebForms}}<li>{{evidence .}}</li>{{end}}</ul></td></tr>{{end}}</table>
 {{if .Pages}}<table><tr><th>Page checked</th><th>Result</th></tr>
 {{range .Pages}}<tr><td>{{.Name}}<br><span class="muted">{{.URL}}</span></td><td>{{page .}}</td></tr>
 {{end}}</table>{{else if eq $r.DetectionMode "passive"}}<p class="muted">Kentico's own pages: {{noPages}}.</p>{{end}}

@@ -107,6 +107,12 @@ func WriteCLI(w io.Writer, r *scan.Result, o Options) error {
 	}
 	if k := r.Kentico; k != nil {
 		p.good("%s detected (confidence %d%%)", k.Product, k.Confidence)
+		if len(k.WebForms) > 0 {
+			p.detail("%s: %s", webFormsTitle, webFormsText)
+			for _, e := range k.WebForms {
+				p.detail("  - %s", evidenceText(e))
+			}
+		}
 		if o.Verbose {
 			p.evidence("Found by", "", k.Evidence)
 		}

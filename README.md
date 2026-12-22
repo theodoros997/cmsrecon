@@ -150,7 +150,7 @@ cmsrecon update -h
 
 cmsrecon recognizes Kentico (Kentico CMS, Kentico Xperience and Xperience by Kentico) by itself and runs a smaller scan, with the same command:
 
-- **The product and its support status.** Support for Xperience 13 ends on 2026-12-31; earlier releases are not supported any more. This is reported even when the exact version is unknown, if the site has pages that only Xperience 13 and earlier have. A site built with the Portal Engine is reported as Kentico 12 or earlier.
+- **The product and its support status.** Support for Xperience 13 ends on 2026-12-31; earlier releases are not supported any more. This is reported even when the exact version is unknown, if the site has pages that only Xperience 13 and earlier have. A site built with the Portal Engine is reported as Kentico 12 or earlier, with the parts of the pages that show it.
 - **Exposed pages:** the administration login, the installer and the staging service endpoint. They are only opened: cmsrecon does not test the staging service's authentication bypasses, and says which Nuclei templates do. The report lists what each one gave, so a blocked page is not mistaken for a missing one.
 - **JavaScript libraries** with known vulnerabilities, and the response headers.
 - **Configuration:** error pages with internal details, cookie flags, missing security headers and integrity checks (SRI), old TLS versions and weak ciphers, and the firewall in front. Other services of the host, such as a VPN, are out of scope.
@@ -236,7 +236,7 @@ Exploit-DB entries that name a plugin and a matching version but no CVE are show
 
 When the report goes to a file, a short summary is printed on stderr. Everything the target controls (titles, names, URLs) is escaped in the HTML and Markdown reports, and the values of exposed secrets (passwords in a `wp-config.php` copy, an `.env` file) are never written anywhere: only which settings were exposed.
 
-`cmsrecon report scan.json -o scan.html` renders a saved JSON report again, without scanning. `--log-requests FILE` writes every request (time, method, status, size, duration, URL, error) to a tab-separated file.
+`cmsrecon report scan.json -o scan.html` renders a saved JSON report again, without scanning. The HTML and Markdown reports say how each finding was found; in the terminal, `-v` does. `--log-requests FILE` writes every request (time, method, status, size, duration, URL, error) to a tab-separated file.
 
 ## Configuration
 

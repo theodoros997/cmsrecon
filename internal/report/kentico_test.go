@@ -99,6 +99,29 @@ func TestKenticoUnknownVersionReport(t *testing.T) {
 	}
 }
 
+func TestKenticoReportsSayHowItWasFound(t *testing.T) {
+	r := kenticoResult()
+	r.Kentico.WebForms = []scan.Evidence{{Method: "Portal Engine control IDs (p_lt_)", URL: "http://example.com/", Value: "id=p_lt_menu", Confidence: 90}}
+	r.InterestingFindings = []scan.Finding{{ID: "robots-txt", Title: "robots.txt found", Severity: "info", Confidence: 100,
+		Evidence: []scan.Evidence{{Method: "Direct access", URL: "http://example.com/robots.txt", Confidence: 100}}}}
+	var cli, html, md bytes.Buffer
+	if err := errors.Join(WriteCLI(&cli, r, Options{}), WriteHTML(&html, r), WriteMarkdown(&md, r)); err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string]*bytes.Buffer{"cli": &cli, "html": &html, "md": &md} {
+		out := strings.ReplaceAll(b.String(), `\_`, "_")
+		want := []string{webFormsTitle, "Portal Engine control IDs (p_lt_): id=p_lt_menu, at http://example.com/ (90%)"}
+		if name != "cli" { // the terminal has it with -v
+			want = append(want, "CMSCsrfCookie cookie, at http://example.com/ (95%)", "Direct access, at http://example.com/robots.txt (100%)")
+		}
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: no %q in\n%s", name, w, out)
+			}
+		}
+	}
+}
+
 func TestKenticoPassiveReportSaysNoPageWasTried(t *testing.T) {
 	r := kenticoResult()
 	r.DetectionMode = "passive"
