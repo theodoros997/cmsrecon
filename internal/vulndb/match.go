@@ -38,6 +38,10 @@ type Match struct {
 	Affected []string // the primary source's ranges, for people
 	FixedIn  string   // the first fixed version above the detected one, or the lowest fixed version
 	Note     string   // how the sources disagree, if they do
+
+	// Set by MatchKentico for an unknown version.
+	FixedInEach []string // instead of FixedIn, when several release lines have a fix
+	NewestMajor int      // the newest major version affected; 0 without a limit
 }
 
 // Match returns the advisories of a piece of software that apply to the

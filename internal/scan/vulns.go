@@ -237,7 +237,7 @@ func (s *Scanner) toVulns(ms []vulndb.Match) []Vulnerability {
 			Title: a.Title, Verdict: m.Verdict, Severity: a.Severity, CVSS: a.CVSS, CVSSVector: a.CVSSVector,
 			CVE: a.CVE, CWE: a.CWE, Affected: m.Affected, FixedIn: m.FixedIn, Unfixed: a.Unfixed && m.FixedIn == "",
 			Published: a.Published, Note: m.Note, References: a.References, Exploits: s.exploitsFor(a.CVE, a.References),
-			Access: vulndb.AccessOf(a.Title, a.CVSSVector),
+			Access: vulndb.AccessOf(a.Title, a.CVSSVector), FixedInEach: m.FixedInEach, NewestMajor: m.NewestMajor,
 		}
 		for _, src := range a.Sources {
 			v.Sources = append(v.Sources, src.Source)

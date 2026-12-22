@@ -1,12 +1,14 @@
 package scan
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,8 +85,9 @@ var (
 	// The language a URL starts with: "el-GR/", "en/".
 	kenticoCultureRe = regexp.MustCompile(`^[A-Za-z]{2}(?:-[A-Za-z]{2,4})?(?:/|$)`)
 
-	passwordInputRe = regexp.MustCompile(`(?i)<input[^>]+type=["']?password`)
-	kenticoLoginRe  = regexp.MustCompile(`(?i)/CMSPages/|class=["'][^"']*\blogon-page\b`)
+	kenticoLogonPageRe = regexp.MustCompile(`(?i)class=["'][^"']*\blogon-page\b`)
+	passwordInputRe    = regexp.MustCompile(`(?i)<input[^>]+type=["']?password`)
+	kenticoLoginRe     = regexp.MustCompile(`(?i)/CMSPages/|class=["'][^"']*\blogon-page\b`)
 
 	// The administration of Xperience by Kentico is a script application:
 	// its page has no form, but names its modules.
@@ -151,6 +154,7 @@ func (s *Scanner) detectKentico(ctx context.Context) *Kentico {
 	sortEvidence(k.Evidence)
 	k.Confidence = combine(k.Evidence)
 	k.Version = combineVersions(versions)
+	k.WebForms = s.kenticoWebForms(s.pages())
 	k.setProduct()
 	return k
 }
@@ -191,11 +195,58 @@ func (k *Kentico) setProduct() {
 		k.Product = "Kentico Xperience 13"
 	case m > 0:
 		k.Product = fmt.Sprintf("Kentico %d", m)
+	case len(k.WebForms) > 0:
+		k.Product = "Kentico 12 or earlier"
 	case k.Legacy:
 		k.Product = "Kentico (Xperience 13 or earlier)"
 	default:
 		k.Product = "Kentico"
 	}
+}
+
+// Signals of the Portal Engine and of ASPX templates in a public page. Any
+// Web Forms page has a view state and ctl00 IDs, so one of Kentico's own
+// signals is needed too: another application may share the host. "p_lt_"
+// starts the IDs of the Portal Engine's web part zones.
+var webFormsSignals = []struct {
+	method     string
+	re         *regexp.Regexp
+	confidence int
+	own        bool // only Kentico has it
+}{
+	{"Portal Engine control IDs (p_lt_)", regexp.MustCompile(`(?i)\b(?:id|name)=["']p(?:_lt_|\$lt\$)`), 90, true},
+	{"Portal Engine page template URL", regexp.MustCompile(`(?i)/CMSPages/PortalTemplate\.aspx`), 90, true},
+	{"Web Forms view state", regexp.MustCompile(`(?i)\bname=["']__VIEWSTATE["']`), 60, false},
+	{"CMSTemplates folder", regexp.MustCompile(`(?i)/CMSTemplates/`), 60, true},
+	{"Web Forms control IDs (ctl00)", regexp.MustCompile(`(?i)\b(?:id|name)=["']ctl00[_$]`), 30, false},
+}
+
+// kenticoWebForms returns what shows that the site's own pages are built
+// with Web Forms, or nil when it is not enough. The administration is left
+// out: that of Xperience 13 may still use Web Forms.
+func (s *Scanner) kenticoWebForms(pages []labelledPage) []Evidence {
+	if kenticoEntryRe.MatchString(s.home.resp.URL.Path) {
+		return nil
+	}
+	var ev []Evidence
+	own := false
+	for _, sig := range webFormsSignals {
+		for _, p := range pages {
+			if p.page == nil || p.resp == nil || p.resp.StatusCode != http.StatusOK || crawlSkipKenticoRe.MatchString(p.resp.URL.Path) || kenticoLogonPageRe.Match(p.resp.Body) {
+				continue
+			}
+			if sig.re.Match(p.resp.Body) {
+				ev = append(ev, Evidence{Method: sig.method, Mode: p.mode, URL: p.resp.URL.String(), Confidence: sig.confidence})
+				own = own || sig.own
+				break
+			}
+		}
+	}
+	if !own || combine(ev) < vulndb.ConfirmedConfidence {
+		return nil
+	}
+	sortEvidence(ev)
+	return ev
 }
 
 // runKenticoChecks is the Kentico counterpart of runChecks.
@@ -206,7 +257,7 @@ func (s *Scanner) runKenticoChecks(ctx context.Context) {
 	st.Start(stepJS)
 	var wg sync.WaitGroup
 	for _, check := range []func(context.Context) []Finding{
-		s.checkHeaders, s.checkSecurityHeaders, s.checkRobots, s.checkKenticoLogin, s.checkKenticoInstaller, s.checkKenticoStaging,
+		s.checkHeaders, s.checkSecurityHeaders, s.checkCookieFlags, s.checkFirewall, s.checkWeakTLS, s.checkRobots, s.checkKenticoLogin, s.checkKenticoInstaller, s.checkKenticoStaging,
 	} {
 		wg.Go(func() {
 			if f := check(ctx); len(f) > 0 {
@@ -220,6 +271,14 @@ func (s *Scanner) runKenticoChecks(ctx context.Context) {
 		s.endStep(ctx, stepJS, countSummary(len(libs), "found", "none found"))
 	})
 	wg.Wait()
+	slices.SortFunc(k.Pages, func(a, b KenticoPage) int { return strings.Compare(a.Name, b.Name) })
+
+	// These read every page the checks above fetched.
+	read := append(s.pages(), s.sitePages(ctx).pages...)
+	k.WebForms = s.kenticoWebForms(read)
+	s.res.InterestingFindings = append(s.res.InterestingFindings, s.checkIntegrity(read)...)
+	s.res.InterestingFindings = append(s.res.InterestingFindings, s.checkVerboseErrors(read)...)
+	s.res.InterestingFindings = append(s.res.InterestingFindings, kenticoHardening(k, s.base.String())...)
 
 	// Pages only the older products have answered: that says which it is.
 	for _, f := range s.res.InterestingFindings {
@@ -255,6 +314,9 @@ func (s *Scanner) matchKentico() {
 	if k.current && !k.Legacy && k.Version.Number == "" {
 		ms = vulndb.WithoutLegacyKentico(ms)
 	}
+	if len(k.WebForms) > 0 && k.Version.Number == "" {
+		ms = vulndb.KenticoUpTo(ms, 12)
+	}
 	k.Vulnerabilities, k.Possible = s.splitPossible(ms)
 }
 
@@ -276,6 +338,9 @@ func kenticoSupport(k *Kentico, u string, now time.Time) []Finding {
 	switch {
 	case m > 0 && m < 13:
 		title = fmt.Sprintf("Kentico %d is no longer supported", m)
+	case m == 0 && len(k.WebForms) > 0:
+		title = "This Kentico release is no longer supported (Kentico 12 or earlier)"
+		entry = "Its pages are built with the Portal Engine or ASPX templates, which Xperience 13 removed. " + entry
 	case ended && m == 13:
 		title = "Kentico Xperience 13 is no longer supported (since " + end + ")"
 	case ended:
@@ -316,31 +381,64 @@ func (s *Scanner) kenticoRoot() *url.URL {
 	return at("/")
 }
 
-// kenticoPage requests a path of Kentico and returns the answer when it
-// is a real page.
-func (s *Scanner) kenticoPage(ctx context.Context, ref string) (string, *httpclient.Response) {
+// kenticoPage requests one of Kentico's own pages and returns its URL and
+// the answer when is recognizes it. What came back is noted in the result
+// either way.
+func (s *Scanner) kenticoPage(ctx context.Context, name, ref string, is func(body []byte) bool) (string, *httpclient.Response) {
 	u := s.kenticoRoot().ResolveReference(&url.URL{Path: ref})
+	p := KenticoPage{Name: name, URL: u.String()}
 	// The homepage may have led to this very page.
-	if h := s.home.resp; strings.EqualFold(h.URL.Path, u.Path) && h.StatusCode == http.StatusOK {
-		return u.String(), h
+	res := s.home.resp
+	isHome := strings.EqualFold(res.URL.Path, u.Path) && res.StatusCode == http.StatusOK
+	if !isHome {
+		res = s.get(ctx, u.String())
 	}
-	res := s.get(ctx, u.String())
-	if res == nil || res.StatusCode != http.StatusOK || s.isNotFound(ctx, u, res) {
+	if res != nil {
+		p.Status = res.StatusCode
+		s.setResult(func(*Result) {
+			s.kenticoAnswers = append(s.kenticoAnswers, labelledPage{p.Name, modeAggressive, &page{resp: res}})
+		})
+	}
+	switch {
+	case res == nil:
+		p.Result = PageNoAnswer
+	case res.Blocked != "" || res.StatusCode == 401 || res.StatusCode == 403 || res.StatusCode == 429:
+		p.Result = PageBlocked
+	case !isHome && s.isNotFound(ctx, u, res):
+		p.Result = PageNotFound
+	case res.IsRedirect():
+		p.Result = PageRedirected
+		if loc, err := res.Location(); err == nil {
+			p.RedirectsTo = loc.String()
+		}
+	case res.StatusCode == http.StatusOK && is(res.Body):
+		p.Result = PageFound
+	default:
+		p.Result = PageUnclear
+	}
+	s.setResult(func(r *Result) {
+		// While Kentico is still being detected there is no result yet.
+		if r.Kentico != nil {
+			r.Kentico.Pages = append(r.Kentico.Pages, p)
+		}
+	})
+	if p.Result != PageFound {
 		return "", nil
 	}
-	return u.String(), res
+	return p.URL, res
 }
 
 // kenticoLogin returns the URL of Kentico's login page, or "", and whether
 // it is the one of Xperience 13 and earlier.
 func (s *Scanner) kenticoLogin(ctx context.Context) (u string, legacy bool) {
-	if u, res := s.kenticoPage(ctx, kenticoLoginPath); res != nil && passwordInputRe.Match(res.Body) && kenticoLoginRe.Match(res.Body) {
+	u, _ = s.kenticoPage(ctx, "Login page (Xperience 13 and earlier)", kenticoLoginPath, func(b []byte) bool {
+		return passwordInputRe.Match(b) && kenticoLoginRe.Match(b)
+	})
+	if u != "" {
 		return u, true
 	}
-	if u, res := s.kenticoPage(ctx, xperienceAdminPath); res != nil && xperienceAdminRe.Match(res.Body) {
-		return u, false
-	}
-	return "", false
+	u, _ = s.kenticoPage(ctx, "Administration (Xperience by Kentico)", xperienceAdminPath, xperienceAdminRe.Match)
+	return u, false
 }
 
 func (s *Scanner) checkKenticoLogin(ctx context.Context) []Finding {
@@ -359,8 +457,10 @@ func (s *Scanner) checkKenticoInstaller(ctx context.Context) []Finding {
 	if !s.aggressive() {
 		return nil
 	}
-	u, res := s.kenticoPage(ctx, kenticoInstallerPath)
-	if res == nil || !strings.Contains(string(res.Body), "Database Setup") || !strings.Contains(string(res.Body), "SQLServer") {
+	u, _ := s.kenticoPage(ctx, "Installer", kenticoInstallerPath, func(b []byte) bool {
+		return bytes.Contains(b, []byte("Database Setup")) && bytes.Contains(b, []byte("SQLServer"))
+	})
+	if u == "" {
 		return nil
 	}
 	f := finding(idKenticoInstaller, "The Kentico installer is reachable", SeverityHigh, u, direct(u, 90),
@@ -374,8 +474,10 @@ func (s *Scanner) checkKenticoStaging(ctx context.Context) []Finding {
 	if !s.aggressive() {
 		return nil
 	}
-	u, res := s.kenticoPage(ctx, kenticoStagingPath)
-	if res == nil || !strings.Contains(string(res.Body), "SyncServer") {
+	u, _ := s.kenticoPage(ctx, "Staging service", kenticoStagingPath, func(b []byte) bool {
+		return bytes.Contains(b, []byte("SyncServer"))
+	})
+	if u == "" {
 		return nil
 	}
 	f := finding(idKenticoStaging, "The Kentico staging service endpoint is reachable", SeverityLow, u, direct(u, 95),

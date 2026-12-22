@@ -150,12 +150,13 @@ cmsrecon update -h
 
 cmsrecon recognizes Kentico (Kentico CMS, Kentico Xperience and Xperience by Kentico) by itself and runs a smaller scan, with the same command:
 
-- **The product and its support status.** Support for Xperience 13 ends on 2026-12-31; earlier releases are not supported any more. This is reported even when the exact version is unknown, if the site has pages that only Xperience 13 and earlier have.
-- **Exposed pages:** the administration login, the installer and the staging service endpoint. They are only opened: cmsrecon does not test the staging service's authentication bypasses, and says which Nuclei templates do.
+- **The product and its support status.** Support for Xperience 13 ends on 2026-12-31; earlier releases are not supported any more. This is reported even when the exact version is unknown, if the site has pages that only Xperience 13 and earlier have. A site built with the Portal Engine is reported as Kentico 12 or earlier.
+- **Exposed pages:** the administration login, the installer and the staging service endpoint. They are only opened: cmsrecon does not test the staging service's authentication bypasses, and says which Nuclei templates do. The report lists what each one gave, so a blocked page is not mistaken for a missing one.
 - **JavaScript libraries** with known vulnerabilities, and the response headers.
+- **Configuration:** error pages with internal details, cookie flags, missing security headers and integrity checks (SRI), old TLS versions and weak ciphers, and the firewall in front. Other services of the host, such as a VPN, are out of scope.
 - **Vulnerabilities** from the CVE List, with their public exploits. Data downloaded before cmsrecon knew Kentico has none: run `cmsrecon update` once.
 
-Most Kentico sites do not show their version (only a generator tag, mostly on free licences, does). Their vulnerabilities are then *possible*: counted, and listed with `--possible`. Ask the site's owner for the version, or look at it in the administration. The CVE List and the researchers' write-up disagree on the hotfixes that fixed CVE-2025-2746 and CVE-2025-2747; treat anything before 13.0.178 as affected by one of them.
+Most Kentico sites do not show their version (only a generator tag, mostly on free licences, does). Their vulnerabilities are then *possible*: counted, and listed with `--possible`. Ask the site's owner for the version, or look at it in the administration; the report groups them by the newest release affected, so you can skip those of older releases. The CVE List and the researchers' write-up disagree on the hotfixes that fixed CVE-2025-2746 and CVE-2025-2747; treat anything before 13.0.178 as affected by one of them.
 
 The administration of Xperience 13 often runs on another host than the site: scan both. Kentico has no public catalogue of plugins, so `-e` and the plugin, theme and user options do nothing on a Kentico site, and the estimate of `--dry-run` is for a WordPress one.
 

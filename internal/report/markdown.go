@@ -56,6 +56,10 @@ func WriteMarkdown(w io.Writer, r *scan.Result) error {
 	} else {
 		m.line("No critical, high or medium finding; vulnerabilities were **not checked** (no vulnerability data: run `cmsrecon update`).")
 	}
+	if note := possibleNote(r); note != "" {
+		m.line("")
+		m.line("**%s.**", md(note))
+	}
 	if r.Stop != nil {
 		m.line("")
 		m.line("**Scan stopped:** %s %s", md(r.Stop.Message), md(r.Stop.Hint))
@@ -90,6 +94,16 @@ func WriteMarkdown(w io.Writer, r *scan.Result) error {
 		}
 		if found := foundBy(k.Evidence); found != "" {
 			m.line("- Found by: %s", md(found))
+		}
+		if len(k.Pages) > 0 {
+			m.line("")
+			m.line("| Page checked | Result |")
+			m.line("|---|---|")
+			for _, p := range k.Pages {
+				m.line("| %s<br>%s | %s |", md(p.Name), mdURL(p.URL), md(pageText(p)))
+			}
+		} else if r.DetectionMode == "passive" {
+			m.line("- Kentico's own pages: %s", noPagesText)
 		}
 		m.vulns(k.Vulnerabilities, k.Possible, k.Version)
 	} else {
@@ -299,7 +313,18 @@ func (m *mdWriter) subheading(s string) {
 }
 
 func (m *mdWriter) vulns(vs []scan.Vulnerability, possible *scan.PossibleVulns, v *scan.Version) {
-	if len(vs) > 0 {
+	groups := vulnGroups(vs)
+	if len(vs) == 0 {
+		groups = nil
+	} else if groups[0].Title != "" {
+		m.line("")
+		m.line("%s", groupsText)
+	}
+	for _, g := range groups {
+		vs := g.Vulns
+		if g.Title != "" {
+			m.subheading(g.Title)
+		}
 		m.line("")
 		m.line("| Severity | Vulnerability | Details |")
 		m.line("|---|---|---|")
@@ -314,11 +339,11 @@ func (m *mdWriter) vulns(vs []scan.Vulnerability, possible *scan.PossibleVulns, 
 			if x.CVSS > 0 {
 				details = append(details, fmt.Sprintf("CVSS %.1f", x.CVSS))
 			}
-			switch {
-			case x.FixedIn != "":
-				details = append(details, "fixed in "+md(x.FixedIn))
-			case x.Unfixed:
-				details = append(details, "no fix available")
+			if a := affectsText(x); a != "" {
+				details = append(details, md(a))
+			}
+			if f := fixedText(x); f != "" {
+				details = append(details, md(f))
 			}
 			if access := x.Access.Text(); access != "" {
 				details = append(details, "access: "+md(access))

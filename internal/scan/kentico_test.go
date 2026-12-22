@@ -1,7 +1,13 @@
 package scan
 
 import (
+	"crypto/tls"
+	"io"
+	"log"
+	"maps"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,6 +15,7 @@ import (
 	"time"
 
 	"github.com/theodoros997/cmsrecon/internal/cli"
+	"github.com/theodoros997/cmsrecon/internal/httpclient"
 	"github.com/theodoros997/cmsrecon/internal/vulndb"
 )
 
@@ -64,7 +71,7 @@ func TestKenticoScan(t *testing.T) {
 	if k.Product != "Kentico 8" || k.Version.Number != "8.2.5" || k.Version.Confidence < vulndb.ConfirmedConfidence {
 		t.Errorf("product %q, version %+v", k.Product, k.Version)
 	}
-	want := []string{idKenticoInstaller, idKenticoSupport, idKenticoStaging, idKenticoLogin, idHeaders, idSecurityHeaders}
+	want := []string{idKenticoInstaller, idKenticoSupport, idKenticoStaging, idKenticoLogin, idCookieFlags, idHeaders, idSecurityHeaders}
 	if got := findingIDs(r); !slices.Equal(got, want) {
 		t.Errorf("findings = %v, want %v", got, want)
 	}
@@ -108,6 +115,152 @@ func TestKenticoUnknownVersion(t *testing.T) {
 	o.ShowPossible = true
 	if r = runScan(t, o); len(r.Kentico.Vulnerabilities) != 2 {
 		t.Errorf("--possible lists %+v", r.Kentico.Vulnerabilities)
+	}
+}
+
+func TestKenticoPortalEngine(t *testing.T) {
+	const viewState = `<input type="hidden" name="__VIEWSTATE" value="x" />`
+	for name, c := range map[string]struct {
+		head string
+		want bool
+	}{
+		"template folder and view state": {`<link href="/CMSTemplates/Lab/style.css" rel="stylesheet" />` + viewState, true},
+		"control IDs":                    {`<div id="p_lt_ctl00_menu"></div>`, true},
+		"any Web Forms application":      {viewState + `<div id="ctl00_menu"></div>`, false},
+		"template folder alone":          {`<link href="/CMSTemplates/Lab/style.css" rel="stylesheet" />`, false},
+	} {
+		f := newFakeKentico(t, c.head)
+		// The login page is Web Forms in every release: it must not count.
+		f.routes["/CMSPages/logon.aspx"] = respond(200, "text/html", kenticoLoginHTML)
+		o := options(f.URL(), cli.ModeMixed)
+		o.DataDir = t.TempDir()
+		v := func(cve string, r vulndb.Range) *vulndb.Vuln {
+			return &vulndb.Vuln{ID: cve, Title: cve, Kind: vulndb.KindKentico, Slug: vulndb.KenticoSlug, CVE: []string{cve}, Severity: SeverityHigh, Affected: []vulndb.Range{r}}
+		}
+		if err := vulndb.WriteSource(filepath.Join(o.DataDir, vulndb.CVEFile), &vulndb.SourceFile{Source: vulndb.SourceCVE, UpdatedAt: time.Now(), Format: vulndb.CVEFormat,
+			Vulnerabilities: []*vulndb.Vuln{v("CVE-2030-0001", vulndb.Range{To: "13.0.5"}), v("CVE-2030-0002", vulndb.Range{From: "13.0", To: "13.0.9"})}}); err != nil {
+			t.Fatal(err)
+		}
+		r := runScan(t, o)
+		product, possible, severity := "Kentico (Xperience 13 or earlier)", 2, ""
+		if c.want {
+			product, possible, severity = "Kentico 12 or earlier", 1, SeverityMedium
+		}
+		k := r.Kentico
+		if k.Product != product || k.Possible == nil || k.Possible.Count != possible || (len(k.WebForms) > 0) != c.want {
+			t.Errorf("%s: product %q, possible %+v, web forms %+v", name, k.Product, k.Possible, k.WebForms)
+		}
+		if s := findingByID(r, idKenticoSupport); s == nil || severity != "" && s.Severity != severity {
+			t.Errorf("%s: support = %+v", name, s)
+		}
+	}
+}
+
+func TestKenticoHygiene(t *testing.T) {
+	f := newFakeKentico(t, `<script src="https://cdn.example.net/a.js?v=1"></script><script src="https://cdn.example.net/ok.js" integrity="sha384-x"></script>
+<script src="https://www.googletagmanager.com/gtag/js?id=1"></script><script src="/own.js"></script><link rel="canonical" href="https://other.example.net/" />`)
+	home := f.routes["/"]
+	f.routes["/"] = func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		home(rec, r)
+		maps.Copy(w.Header(), rec.Header())
+		w.Header().Add("Set-Cookie", "ASP.NET_SessionId=SECRETVALUE; path=/")
+		w.Write(rec.Body.Bytes())
+	}
+	f.fallback = respond(404, "text/html", `<html><head><title>The resource cannot be found.</title></head><body><h1>Server Error in '/' Application.</h1>
+<b>Version Information:</b>&nbsp;Microsoft .NET Framework Version:4.0.30319; ASP.NET Version:4.8.4797.0</body></html>`)
+	r := runScan(t, options(f.URL(), cli.ModeMixed))
+	entries := func(id string) string {
+		if x := findingByID(r, id); x != nil {
+			return x.Severity + ": " + x.Title + "\n" + strings.Join(x.Entries, "\n")
+		}
+		return ""
+	}
+	if got := entries(idNoIntegrity); !strings.Contains(got, "https://cdn.example.net/a.js") || strings.Count(got, "\n") != 1 {
+		t.Errorf("integrity: %q", got)
+	}
+	if got := entries(idCookieFlags); !strings.HasPrefix(got, "low: ") || !strings.Contains(got, "ASP.NET_SessionId: no HttpOnly, SameSite") || !strings.Contains(got, "CMSPreferredCulture: no HttpOnly, SameSite") || strings.Contains(got, "SECRETVALUE") {
+		t.Errorf("cookies: %q", got)
+	}
+	if got := entries(idVerboseErrors); !strings.HasPrefix(got, "low: ") || !strings.Contains(got, "ASP.NET 4.8.4797.0") {
+		t.Errorf("errors: %q", got)
+	}
+	if got := entries(idKenticoHardening); !strings.Contains(got, "Installer: not found (HTTP 404)") {
+		t.Errorf("hardening: %q", got)
+	}
+	// Plain HTTP has no TLS to test.
+	if got := entries(idWeakTLS); got != "" {
+		t.Errorf("TLS: %q", got)
+	}
+}
+
+func TestVerboseError(t *testing.T) {
+	const stack = "System.NullReferenceException: Object reference not set\n   at Lab.Page.Load(Object s)\n   at Lab.Page.Run()\n"
+	for _, c := range []struct {
+		status   int
+		body     string
+		severity string
+	}{
+		{500, "<h1>Server Error in '/' Application.</h1><b>Stack Trace:</b><pre>" + stack + "</pre>", SeverityMedium},
+		{500, stack, SeverityMedium},
+		{200, "<p>How to read a stack trace:</p><pre>" + stack + "</pre>", ""},
+		{500, "<h1>Server Error in '/' Application.</h1><h2>Runtime Error</h2>", ""},
+		{404, "Not found", ""},
+	} {
+		res := &httpclient.Response{URL: &url.URL{Scheme: "http", Host: "example.com"}, StatusCode: c.status, Body: []byte(c.body)}
+		if _, got := verboseError(res); got != c.severity {
+			t.Errorf("%d %q: %q, want %q", c.status, c.body, got, c.severity)
+		}
+	}
+}
+
+func TestKenticoFirewallAndTLS(t *testing.T) {
+	f := newFakeKentico(t, "")
+	f.routes["/"] = respond(200, "text/html", `<html><body><img src="/CMSPages/GetFile.aspx?guid=1" /><p>Welcome to the lab site, with enough text to be a page.</p></body></html>`,
+		"Set-Cookie", "cookiesession1=SECRETVALUE; path=/")
+	srv := httptest.NewUnstartedServer(f)
+	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS10}
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	defer srv.Close()
+	o := options(srv.URL+"/", cli.ModeMixed)
+	o.Insecure = true
+	r := runScan(t, o)
+	if x := findingByID(r, idFirewall); x == nil || !strings.Contains(x.Title, "FortiWeb") {
+		t.Errorf("firewall = %+v", x)
+	}
+	if x := findingByID(r, idCookieFlags); x == nil || x.Severity != SeverityLow || !slices.Contains(x.Entries, "cookiesession1: no Secure, HttpOnly, SameSite") {
+		t.Errorf("cookies = %+v", x)
+	}
+	if x := findingByID(r, idWeakTLS); x == nil || !strings.HasPrefix(x.Entries[0], "Accepts TLS 1.0") {
+		t.Errorf("TLS = %+v", x)
+	}
+	// Passive mode makes no extra handshake.
+	o.DetectionMode = cli.ModePassive
+	if x := findingByID(runScan(t, o), idWeakTLS); x != nil {
+		t.Errorf("passive: TLS = %+v", x)
+	}
+}
+
+func TestKenticoPagesChecked(t *testing.T) {
+	f := newFakeKentico(t, "")
+	f.routes["/CMSPages/logon.aspx"] = respond(403, "text/html", "Forbidden")
+	f.routes["/admin"] = redirect(302, "/account/signin")
+	f.routes["/CMSPages/Staging/SyncServer.asmx"] = respond(200, "text/html", kenticoStagingHTML)
+	r := runScan(t, options(f.URL(), cli.ModeMixed))
+	got := map[string]string{}
+	for _, p := range r.Kentico.Pages {
+		got[strings.TrimPrefix(p.URL, f.URL())] = p.Result
+	}
+	want := map[string]string{
+		"CMSPages/logon.aspx": PageBlocked, "admin": PageRedirected,
+		"CMSInstall/install.aspx": PageNotFound, "CMSPages/Staging/SyncServer.asmx": PageFound,
+	}
+	if !maps.Equal(got, want) || len(r.Kentico.Pages) != len(want) {
+		t.Errorf("pages = %+v, want %v", r.Kentico.Pages, want)
+	}
+	if r = runScan(t, options(f.URL(), cli.ModePassive)); r.Kentico.Pages == nil || len(r.Kentico.Pages) != 0 {
+		t.Errorf("passive: pages = %#v", r.Kentico.Pages)
 	}
 }
 
