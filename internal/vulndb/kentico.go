@@ -169,6 +169,11 @@ func MatchKentico(db *DB, d Detected) []Match {
 		m := &ms[i]
 		if v == "" {
 			m.Verdict, m.Note = VerdictPossible, ""
+			m.NewestMajor = newestMajor(m.Advisory.Sources[0].Affected)
+			if len(m.Advisory.Fixed) > 1 {
+				m.FixedIn, m.FixedInEach = "", slices.Clone(m.Advisory.Fixed)
+				slices.SortFunc(m.FixedInEach, Compare)
+			}
 			continue
 		}
 		if m.Verdict != VerdictConfirmed {
@@ -194,6 +199,33 @@ func WithoutLegacyKentico(ms []Match) []Match {
 			return r.To == "" || major(r.To) > 14
 		})
 	})
+}
+
+// KenticoUpTo leaves out the matches that only concern releases newer than
+// a major version, for a site that is known to run that one or an older one.
+func KenticoUpTo(ms []Match, newest int) []Match {
+	return slices.DeleteFunc(ms, func(m Match) bool {
+		return !slices.ContainsFunc(m.Advisory.Sources[0].Affected, func(r Range) bool {
+			return r.From == "" || major(r.From) <= newest
+		})
+	})
+}
+
+// newestMajor is the newest major version the ranges reach, or 0 when one
+// of them has no upper bound.
+func newestMajor(ranges []Range) int {
+	newest := 0
+	for _, r := range ranges {
+		if r.To == "" {
+			return 0
+		}
+		m := major(r.To)
+		if !r.ToInclusive && Compare(r.To, strconv.Itoa(m)) <= 0 {
+			m-- // "before 14.0" ends in 13
+		}
+		newest = max(newest, m)
+	}
+	return newest
 }
 
 func major(v string) int {

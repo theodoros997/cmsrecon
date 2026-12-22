@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	xhtml "golang.org/x/net/html"
@@ -22,6 +23,7 @@ type page struct {
 	urls        []*url.URL // every http(s) URL the page references, resolved and deduplicated
 	anchors     []*url.URL // <a href> links, in page order
 	scripts     []pageScript
+	noIntegrity []*url.URL // scripts and stylesheets of other hosts without an integrity attribute
 }
 
 // pageScript is a <script> with an id. WordPress prints a script it
@@ -103,6 +105,18 @@ func parsePage(resp *httpclient.Response) *page {
 		attrs := map[string]string{}
 		for _, a := range t.Attr {
 			attrs[strings.ToLower(a.Key)] = a.Val
+		}
+		ref := ""
+		switch {
+		case t.Data == "script":
+			ref = attrs["src"]
+		case t.Data == "link" && slices.Contains(strings.Fields(strings.ToLower(attrs["rel"])), "stylesheet"):
+			ref = attrs["href"]
+		}
+		if ref = strings.TrimSpace(ref); ref != "" && strings.TrimSpace(attrs["integrity"]) == "" {
+			if u, err := resp.URL.Parse(ref); err == nil && u.Host != "" && !strings.EqualFold(u.Host, resp.URL.Host) {
+				p.noIntegrity = append(p.noIntegrity, u)
+			}
 		}
 		switch t.Data {
 		case "script":

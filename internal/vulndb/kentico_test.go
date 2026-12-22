@@ -60,6 +60,37 @@ func TestKenticoRecords(t *testing.T) {
 	}
 }
 
+func TestMatchKenticoUnknownVersion(t *testing.T) {
+	want := map[string]struct {
+		newest int
+		each   []string
+	}{
+		"CVE-2019-10068": {12, []string{"10.0.52", "11.0.48", "12.0.15"}},
+		"CVE-2018-7046":  {11, nil}, // "before 12.0"
+		"CVE-2015-7823":  {8, nil},
+		"CVE-2024-12907": {7, nil},
+		"CVE-2025-2746":  {13, nil},
+	}
+	src := &SourceFile{Source: SourceCVE}
+	for cve := range want {
+		src.Vulnerabilities = append(src.Vulnerabilities, kenticoRecord(t, cve))
+	}
+	db := New(src)
+	ms := MatchKentico(db, Detected{})
+	if len(ms) != len(want) {
+		t.Fatalf("%d matches, want %d", len(ms), len(want))
+	}
+	for _, m := range ms {
+		w := want[m.Advisory.CVE[0]]
+		if m.NewestMajor != w.newest || !slices.Equal(m.FixedInEach, w.each) || w.each != nil && m.FixedIn != "" {
+			t.Errorf("%s: newest %d, fixed in %v and %q", m.Advisory.CVE[0], m.NewestMajor, m.FixedInEach, m.FixedIn)
+		}
+	}
+	if got := newestMajor([]Range{{To: "13.0.5"}, {From: "28.0"}}); got != 0 {
+		t.Errorf("without a limit: %d", got)
+	}
+}
+
 func TestWithoutLegacyKentico(t *testing.T) {
 	match := func(ranges ...Range) Match {
 		return Match{Advisory: &Advisory{Sources: []SourceRanges{{Affected: ranges}}}}

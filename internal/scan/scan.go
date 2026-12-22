@@ -63,14 +63,16 @@ type Scanner struct {
 	headRefused  atomic.Bool  // the server answers HEAD with 405 or 501
 	probeBlocked atomic.Int64 // brute-force answers that were a rate limit or a block page
 
-	restOnce     sync.Once
-	restAPI      *restAPI
-	crawlOnce    sync.Once
-	crawled      *crawlResult
-	combinedOnce sync.Once
-	combined     []combinedFile
-	invOnce      sync.Once
-	inv          *inventory
+	restOnce  sync.Once
+	restAPI   *restAPI
+	crawlOnce sync.Once
+	crawled   *crawlResult
+
+	kenticoAnswers []labelledPage // to the requests for Kentico's own pages; guarded by mu
+	combinedOnce   sync.Once
+	combined       []combinedFile
+	invOnce        sync.Once
+	inv            *inventory
 
 	mu  sync.Mutex // guards res
 	res *Result

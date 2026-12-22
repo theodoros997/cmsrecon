@@ -188,6 +188,16 @@ type Kentico struct {
 	Version    *Version   `json:"version"` // most sites do not show it
 	Evidence   []Evidence `json:"evidence"`
 
+	// Pages are Kentico's own pages the scan looked for, with what it
+	// got: a page that is blocked is not one that does not exist. Empty in
+	// passive mode, which guesses no path.
+	Pages []KenticoPage `json:"pages"`
+
+	// WebForms is what shows that the site's pages are built with the
+	// Portal Engine or ASPX templates, which Xperience 13 removed: the
+	// site runs Kentico 12 or earlier. Empty when nothing does.
+	WebForms []Evidence `json:"web_forms,omitempty"`
+
 	// VulnerabilitiesChecked is false when the data has no Kentico
 	// vulnerabilities to match.
 	VulnerabilitiesChecked bool            `json:"vulnerabilities_checked"`
@@ -195,6 +205,25 @@ type Kentico struct {
 	Possible               *PossibleVulns  `json:"possible_vulnerabilities,omitempty"`
 
 	current bool // it has the administration of Xperience by Kentico, the product after Xperience 13
+}
+
+// Results of a KenticoPage.
+const (
+	PageFound      = "found"
+	PageNotFound   = "not found"
+	PageBlocked    = "blocked"    // refused: 401, 403, 429 or a firewall's page
+	PageRedirected = "redirected" // to RedirectsTo
+	PageUnclear    = "unclear"    // it answers, but not as the page looked for
+	PageNoAnswer   = "no answer"
+)
+
+// KenticoPage is one of Kentico's own pages and what requesting it gave.
+type KenticoPage struct {
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Result      string `json:"result"`
+	Status      int    `json:"status,omitempty"` // HTTP status
+	RedirectsTo string `json:"redirects_to,omitempty"`
 }
 
 // Number is the detected version number, or "".
@@ -360,9 +389,15 @@ type Vulnerability struct {
 	Affected   []string `json:"affected_versions"`
 	FixedIn    string   `json:"fixed_in,omitempty"`
 	Unfixed    bool     `json:"unfixed,omitempty"` // no fixed version exists
-	Published  string   `json:"published,omitempty"`
-	Sources    []string `json:"sources"`        // wordfence, cve or retirejs
-	Note       string   `json:"note,omitempty"` // why the verdict is not confirmed, e.g. the sources disagree
+	// FixedInEach replaces FixedIn when each release line has a fix of its
+	// own and the version is unknown (Kentico only).
+	FixedInEach []string `json:"fixed_in_each,omitempty"`
+	// NewestMajor is the newest major version affected, when the version
+	// is unknown (Kentico only); omitted when there is no limit.
+	NewestMajor int      `json:"newest_affected_major,omitempty"`
+	Published   string   `json:"published,omitempty"`
+	Sources     []string `json:"sources"`        // wordfence, cve or retirejs
+	Note        string   `json:"note,omitempty"` // why the verdict is not confirmed, e.g. the sources disagree
 	// Access is what an attacker needs before the vulnerability can be
 	// used: no account, or an account of a role, and whether a victim has
 	// to act. Omitted when the sources do not say.
@@ -459,6 +494,7 @@ func (r *Result) normalize() {
 	}
 	if k := r.Kentico; k != nil {
 		k.Evidence = nonNil(k.Evidence)
+		k.Pages = nonNil(k.Pages)
 		k.Version.normalize()
 		k.Vulnerabilities = normalizeVulns(k.Vulnerabilities)
 	}

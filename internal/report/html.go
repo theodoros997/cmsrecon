@@ -48,6 +48,13 @@ var htmlFuncs = template.FuncMap{
 	"kind":        scan.MediaKind,
 	"sources":     sourcesText,
 	"cms":         cmsName,
+	"note":        possibleNote,
+	"page":        pageText,
+	"noPages":     func() string { return noPagesText },
+	"groups":      vulnGroups,
+	"groupsText":  func() string { return groupsText },
+	"affects":     affectsText,
+	"fixed":       fixedText,
 }
 
 // statusText says how the scan ended, for the reports.
@@ -147,7 +154,8 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 <td>{{if .Verdict}}{{.Verdict}}{{end}}{{if .Access}} · {{.Access}}{{end}}{{if .CVE}} · {{join .CVE ", "}}{{end}}{{if .Exploit}} · <span class="warn">public exploit</span>{{end}}</td></tr>
 {{end}}</table>
 {{if .Summary.MoreRisks}}<p class="muted">{{.Summary.MoreRisks}} more below.</p>{{end}}
-{{else}}<p class="ok">No critical, high or medium finding{{if .Summary.VulnerabilitiesChecked}}, and no confirmed or likely vulnerability{{else}}; vulnerabilities were not checked (no vulnerability data){{end}}.</p>{{end}}
+{{else}}<p{{if not (note .)}} class="ok"{{end}}>No critical, high or medium finding{{if .Summary.VulnerabilitiesChecked}}, and no confirmed or likely vulnerability{{else}}; vulnerabilities were not checked (no vulnerability data){{end}}.</p>{{end}}
+{{with note .}}<p class="warn">{{.}}.</p>{{end}}
 {{if .Stop}}<p class="warn">Scan stopped: {{.Stop.Message}} {{.Stop.Hint}}</p>{{end}}
 {{if .Notices}}<h3>Notices</h3><ul>{{range .Notices}}<li>{{.}}</li>{{end}}</ul>{{end}}
 
@@ -160,6 +168,9 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 
 {{$r := .}}{{with .Kentico}}<h2>Kentico</h2>
 <table><tr><th>Product</th><td>{{.Product}} (confidence {{.Confidence}}%)</td></tr><tr><th>Version</th><td>{{version .Version}}</td></tr>{{with versionFrom .Version}}<tr><th>Version from</th><td>{{.}}</td></tr>{{end}}{{with foundBy .Evidence}}<tr><th>Found by</th><td>{{.}}</td></tr>{{end}}</table>
+{{if .Pages}}<table><tr><th>Page checked</th><th>Result</th></tr>
+{{range .Pages}}<tr><td>{{.Name}}<br><span class="muted">{{.URL}}</span></td><td>{{page .}}</td></tr>
+{{end}}</table>{{else if eq $r.DetectionMode "passive"}}<p class="muted">Kentico's own pages: {{noPages}}.</p>{{end}}
 {{template "vulns" .Vulnerabilities}}{{if .Possible}}{{if not .Possible.Listed}}<p class="muted">{{possible .Possible .Version}}</p>{{end}}{{end}}{{else}}<h2>WordPress</h2>
 {{if .Version}}<p>Version: <strong>{{version .Version}}</strong></p>
 {{template "vulns" .CoreVulnerabilities}}{{if .CorePossible}}<p class="muted">{{possible .CorePossible .Version}}</p>{{end}}{{else}}<p class="muted">Not detected.</p>{{end}}
@@ -215,9 +226,9 @@ code { font-size: 13px; background: var(--panel); padding: 0 3px; border-radius:
 </main>
 </body>
 </html>
-{{define "vulns"}}{{if .}}<table><tr><th>Severity</th><th>Vulnerability</th><th>Details</th></tr>
-{{range .}}<tr><td><span class="badge {{sev .Severity}}">{{sev .Severity}}</span></td><td>{{short .Title}}{{if .Note}}<br><span class="muted">{{.Note}}</span>{{end}}</td>
-<td><span class="verdict-{{.Verdict}}">{{.Verdict}}</span>{{if .CVE}} · {{join .CVE ", "}}{{end}}{{if .CVSS}} · CVSS {{printf "%.1f" .CVSS}}{{end}}{{if .FixedIn}} · fixed in {{.FixedIn}}{{else if .Unfixed}} · no fix available{{end}}{{with access .Access}}<br><strong>Access:</strong> {{.}}{{end}}
+{{define "vulns"}}{{if .}}{{range $i, $g := groups .}}{{if .Title}}{{if eq $i 0}}<p>{{groupsText}}</p>{{end}}<h3>{{.Title}}</h3>{{end}}<table><tr><th>Severity</th><th>Vulnerability</th><th>Details</th></tr>
+{{range .Vulns}}<tr><td><span class="badge {{sev .Severity}}">{{sev .Severity}}</span></td><td>{{short .Title}}{{if .Note}}<br><span class="muted">{{.Note}}</span>{{end}}</td>
+<td><span class="verdict-{{.Verdict}}">{{.Verdict}}</span>{{if .CVE}} · {{join .CVE ", "}}{{end}}{{if .CVSS}} · CVSS {{printf "%.1f" .CVSS}}{{end}}{{with affects .}} · {{.}}{{end}}{{with fixed .}} · {{.}}{{end}}{{with access .Access}}<br><strong>Access:</strong> {{.}}{{end}}
 {{if .Exploits}}<br><strong>Public exploits:</strong> {{exploits .Exploits}}<ul>{{range .Exploits}}<li>{{exploitRow .}}</li>{{end}}</ul>{{end}}
 {{if .References}}<br><span class="muted">{{index .References 0}}</span>{{end}}</td></tr>
-{{end}}</table>{{end}}{{end}}`))
+{{end}}</table>{{end}}{{end}}{{end}}`))

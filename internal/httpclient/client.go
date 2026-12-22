@@ -97,6 +97,8 @@ type Client struct {
 	auth      *cli.Credentials
 	sem       chan struct{}
 	pace      *pacer
+	dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	proxied   bool
 
 	scopeMu sync.RWMutex
 	hosts   map[string]bool // exact hostnames
@@ -168,21 +170,23 @@ func New(o *cli.ScanOptions) (*Client, error) {
 	// A host that does not answer at all is known after 15 seconds; a slow
 	// page still gets the whole --timeout.
 	dialer := &net.Dialer{Timeout: min(o.Timeout, maxConnectTimeout), KeepAlive: 30 * time.Second}
+	c.proxied = o.Proxy != nil
+	c.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		// --resolve and --vhost: connect to the given address; the
+		// Host header and TLS SNI keep the host name.
+		if host, port, err := net.SplitHostPort(addr); err == nil {
+			if ip, ok := resolve[strings.ToLower(host)]; ok {
+				addr = net.JoinHostPort(ip, port)
+			}
+		}
+		conn, err := dialer.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &countingConn{Conn: conn, c: c}, nil
+	}
 	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			// --resolve and --vhost: connect to the given address; the
-			// Host header and TLS SNI keep the host name.
-			if host, port, err := net.SplitHostPort(addr); err == nil {
-				if ip, ok := resolve[strings.ToLower(host)]; ok {
-					addr = net.JoinHostPort(ip, port)
-				}
-			}
-			conn, err := dialer.DialContext(ctx, network, addr)
-			if err != nil {
-				return nil, err
-			}
-			return &countingConn{Conn: conn, c: c}, nil
-		},
+		DialContext: c.dial,
 		// Old WordPress hosts still run TLS 1.0/1.1; the scanner only reads
 		// public pages, so compatibility wins over Go's 1.2 default.
 		TLSClientConfig: &tls.Config{

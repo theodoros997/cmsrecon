@@ -84,14 +84,18 @@ One signal behind a finding, version or theme.
 
 | Field | Type | Description |
 |---|---|---|
-| `product` | string | As closely as the evidence allows, e.g. `Kentico Xperience 13`, `Kentico (Xperience 13 or earlier)` or `Kentico` |
+| `product` | string | As closely as the evidence allows, e.g. `Kentico Xperience 13`, `Kentico 12 or earlier`, `Kentico (Xperience 13 or earlier)` or `Kentico` |
 | `legacy` | boolean | It has pages or files that only Xperience 13 and earlier have |
 | `confidence` | integer | 0-100 |
 | `version` | [Version](#version) | `number` is empty when unknown, which is usual |
 | `evidence` | [Evidence](#evidence) list | How it was detected, strongest first |
+| `web_forms` | [Evidence](#evidence) list | What shows that the site is built with the Portal Engine or ASPX templates, so runs Kentico 12 or earlier; omitted when nothing does |
+| `pages` | list | Kentico's own pages the scan looked for: `name`, `url`, `result` (`found`, `not found`, `blocked`, `redirected`, `unclear` or `no answer`), `status` (HTTP) and `redirects_to`. Empty in passive mode |
 | `vulnerabilities_checked` | boolean | `false` when the data has no Kentico vulnerabilities to match |
 | `vulnerabilities` | [Vulnerability](#vulnerability) list | Without `--possible`, only `confirmed` and `likely` ones |
 | `possible_vulnerabilities` | [PossibleVulns](#possiblevulns) | A summary of the possible ones; omitted when there are none |
+
+With an unknown version, the vulnerabilities can have two more fields: `newest_affected_major`, the newest major version affected (omitted without a limit), and `fixed_in_each`, a list that replaces `fixed_in` when several release lines have a fix of their own.
 
 ## Finding
 
@@ -113,6 +117,10 @@ One signal behind a finding, version or theme.
 | `kentico-installer` | high | |
 | `kentico-support` | medium; low until the support of Xperience 13 ends | |
 | `kentico-staging`, `kentico-login` | low | |
+| `verbose-errors` | medium; low when only versions are shown | |
+| `weak-tls` | low | |
+| `cookie-flags` | info; low for a session cookie | |
+| `kentico-hardening`, `firewall`, `missing-integrity` | info | |
 | `headers` | info | |
 | `robots-txt` | info | |
 | `xmlrpc` | info; low when `pingback.ping` or `system.multicall` is exposed | `methods` (integer), `pingback_ping`, `system_multicall` (booleans); present only when `system.listMethods` returned a method list |

@@ -146,6 +146,7 @@ func WriteCLI(w io.Writer, r *scan.Result, o Options) error {
 		if k.Version != nil {
 			p.version("Kentico version", k.Version, k.Vulnerabilities, k.Possible)
 		}
+		p.kenticoPages(k, r.DetectionMode)
 	} else {
 		if r.Version != nil {
 			p.version("WordPress version", r.Version, r.CoreVulnerabilities, r.CorePossible)
@@ -288,6 +289,21 @@ func (p *printer) version(title string, v *scan.Version, vulns []scan.Vulnerabil
 			p.detail("Other candidates: %s", strings.Join(others, ", "))
 		}
 		p.evidence("Found by", "", v.Evidence)
+	}
+}
+
+// kenticoPages lists Kentico's own pages, also those that were not found.
+func (p *printer) kenticoPages(k *scan.Kentico, mode string) {
+	if len(k.Pages) == 0 && mode != "passive" {
+		return
+	}
+	p.heading("Kentico pages checked")
+	if len(k.Pages) == 0 {
+		p.info("%s", noPagesText)
+	}
+	for _, pg := range k.Pages {
+		p.info("%s: %s", pg.Name, pageText(pg))
+		p.detail("%s", pg.URL)
 	}
 }
 
@@ -686,8 +702,16 @@ func (p *printer) vulns(vs []scan.Vulnerability, possible *scan.PossibleVulns, v
 	}
 	if len(vs) > 0 {
 		p.detail("%s%s: %s", indent, p.style(bold, "Vulnerabilities"), countsText(c))
-		for _, v := range vs {
-			p.vuln(v, indent+"  ")
+		for i, g := range vulnGroups(vs) {
+			if g.Title != "" && i == 0 {
+				p.detail("%s  %s", indent, groupsText)
+			}
+			if g.Title != "" {
+				p.detail("%s  %s", indent, p.style(bold, g.Title))
+			}
+			for _, v := range g.Vulns {
+				p.vuln(v, indent+"  ")
+			}
 		}
 	}
 	if possible != nil && !possible.Listed {
@@ -759,11 +783,11 @@ func (p *printer) vuln(v scan.Vulnerability, indent string) {
 	if v.CVSS > 0 {
 		parts = append(parts, fmt.Sprintf("CVSS %.1f", v.CVSS))
 	}
-	switch {
-	case v.FixedIn != "":
-		parts = append(parts, "fixed in "+v.FixedIn)
-	case v.Unfixed:
-		parts = append(parts, "no fix available")
+	if a := affectsText(v); a != "" && !p.o.Verbose { // verbose has its own line
+		parts = append(parts, a)
+	}
+	if f := fixedText(v); f != "" {
+		parts = append(parts, f)
 	}
 	p.detail("%s  %s", indent, strings.Join(parts, " - "))
 	if access := v.Access.Text(); access != "" {
@@ -964,8 +988,14 @@ func (p *printer) summary(r *scan.Result) {
 		return
 	}
 	p.heading("Summary")
+	note := possibleNote(r)
+	if note != "" {
+		defer func() { p.bad("%s", note) }()
+	}
 	if len(s.Risks) == 0 {
-		if s.VulnerabilitiesChecked {
+		if s.VulnerabilitiesChecked && note != "" {
+			p.info("No critical, high or medium finding, and no confirmed or likely vulnerability, but:")
+		} else if s.VulnerabilitiesChecked {
 			p.good("No critical, high or medium finding, and no confirmed or likely vulnerability")
 		} else {
 			p.info("No critical, high or medium finding; vulnerabilities were not checked (no vulnerability data)")
